@@ -516,16 +516,7 @@ func (w *Way) MatchingWays(offlineMaps *Offline, matchNode m.Position) ([]Way, e
 
 	for i := range offlineMaps.Ways.Len() {
 		way := offlineMaps.Ways.AtPtr(i)
-		if way.Nodes.Len() == 0 {
-			continue
-		}
-
-		box := way.Box()
-		if box.Equals(w.Box()) {
-			continue
-		}
-
-		if way.Nodes.Len() < 2 {
+		if way.Nodes.Len() < 2 || way.ID() == w.ID() {
 			continue
 		}
 
