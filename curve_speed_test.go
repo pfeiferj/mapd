@@ -96,15 +96,20 @@ func TestVisionCurveIncompletePrediction(t *testing.T) {
 	var s State
 	s.Car.VEgo = 20
 	s.VisionCurveMA.Init(2)
-	model := curveModel(t, []float32{0.2, 0.3}, []float32{20})
-	defer func() {
-		if r := recover(); r != nil {
-			t.Errorf("missing velocity sample crashed vision processing: %v", r)
+	if got := calcVisionCurveSpeed(curveModel(t, []float32{0.2}, []float32{20}), &s); got != 10 {
+		t.Fatalf("initial speed = %g, want 10", got)
+	}
+	for _, frame := range []struct{ yaw, speed []float32 }{
+		{nil, nil},
+		{[]float32{0.2, 0.3}, []float32{20}},
+		{[]float32{0.2}, []float32{20, 20}},
+	} {
+		if got := calcVisionCurveSpeed(curveModel(t, frame.yaw, frame.speed), &s); got != 0 {
+			t.Errorf("%d yaw and %d speed samples: got %g, want 0", len(frame.yaw), len(frame.speed), got)
 		}
-	}()
-	// Either discard the incomplete frame or use only the complete pair.
-	if got := calcVisionCurveSpeed(model, &s); got != 0 && got != 10 {
-		t.Errorf("incomplete prediction: got %g, want no suggestion or 10 m/s", got)
+	}
+	if got := calcVisionCurveSpeed(curveModel(t, []float32{0.05}, []float32{20}), &s); got != 15 {
+		t.Errorf("average after invalid frames = %g, want 15 from valid speeds 10 and 20", got)
 	}
 }
 

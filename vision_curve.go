@@ -22,7 +22,7 @@ func calcVisionCurveSpeed(model log.ModelDataV2, state *State) float32 {
 		return 0
 	}
 	xVelocity, err := xyztData.X()
-	if err != nil {
+	if err != nil || zOrientRate.Len() == 0 || zOrientRate.Len() != xVelocity.Len() {
 		return 0
 	}
 
