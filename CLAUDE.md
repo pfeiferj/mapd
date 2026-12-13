@@ -72,7 +72,7 @@ by concern across files rather than subpackages: `state.go` (aggregate
 way selection), `speed_limit.go`, `map_curve.go`, `vision_curve.go`,
 `hazard.go`, `upcoming.go` (generic "upcoming event" lookahead helper used by
 both speed-limit and hazard/advisory-speed lookahead), `extended_state.go`,
-`math.go`.
+`path.go` (path construction and lane transitions).
 
 `State.SuggestedSpeed()` is the arbitration point: it starts from cruise
 speed and lowers it based on whichever of speed-limit control, vision-curve

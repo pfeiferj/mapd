@@ -1,6 +1,10 @@
 package main
 
 import (
+	"math"
+
+	"github.com/pkg/errors"
+
 	m "pfeifer.dev/mapd/math"
 	ms "pfeifer.dev/mapd/settings"
 )
@@ -86,4 +90,65 @@ func curveTriggerDistance(s *State, tv *Velocity) float32 {
 	}
 
 	return triggerDistance
+}
+
+func GetStateCurvatures(state *State) ([]m.Curvature, error) {
+	positions := GetStatePath(state)
+
+	curvatures, err := m.CalculateCurvatures(positions)
+	if err != nil {
+		return []m.Curvature{}, errors.Wrap(err, "could not get curvatures from points")
+	}
+
+	// set the merge nodes to be straight to help balance out issues with map representation
+	for _, junction := range laneTransitions(state) {
+		if junction >= 2 {
+			curvatures[junction-2].Curvature = 0.0015
+			curvatures[junction-1].Curvature = 0.0015
+		}
+		// also include nodes within 15 meters
+		for i := junction - 3; i >= 0; i-- {
+
+			if positions[junction].DistanceTo(positions[i]) > 15 {
+				break
+			}
+			curvatures[i].Curvature = 0.0015
+		}
+		// also include forward nodes within 15 meters
+		for i := junction; i < len(curvatures); i++ {
+			if positions[junction].DistanceTo(positions[i]) > 15 {
+				break
+			}
+			curvatures[i].Curvature = 0.0015
+		}
+	}
+
+	averageCurvatures, err := m.AverageCurvatures(curvatures)
+	if err != nil {
+		return []m.Curvature{}, errors.Wrap(err, "could not get average curvatures from curvatures")
+	}
+	return averageCurvatures, nil
+}
+
+type Velocity struct {
+	Pos             m.Position
+	Velocity        float64
+	TriggerDistance float32
+}
+
+func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity) (velocities []Velocity) {
+	velocities = make([]Velocity, len(curvatures))
+	for i, curv := range curvatures {
+		if curv.Curvature == 0 {
+			continue
+		}
+		velocities[i].Velocity = math.Pow(float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA)/curv.Curvature, 1.0/2)
+		velocities[i].Pos = curv.Pos
+		for _, t := range previousTargets {
+			if velocities[i].Pos.Equals(t.Pos) {
+				velocities[i].TriggerDistance = t.TriggerDistance
+			}
+		}
+	}
+	return velocities
 }

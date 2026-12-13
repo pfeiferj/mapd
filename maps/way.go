@@ -2,6 +2,7 @@ package maps
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -475,6 +476,15 @@ func (w *Way) DistanceFrom(pos m.Position) (DistanceResult, error) {
 	res.LineEnd = minNodeEnd
 	res.LinePosition = minLinePosition
 	return res, nil
+}
+
+// NodesInTravelOrder returns the nodes from the start of travel to the end.
+func (w *Way) NodesInTravelOrder(isForward bool) []m.Position {
+	nodes := w.Nodes.Slice()
+	if !isForward {
+		slices.Reverse(nodes)
+	}
+	return nodes
 }
 
 // GetStartEnd orders the terminal nodes in the requested direction of travel.
