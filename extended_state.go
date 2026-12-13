@@ -27,7 +27,9 @@ func (s *ExtendedState) Send() error {
 		s.setDownloadProgress(out)
 		s.setSettings(out)
 		s.setPath(out)
-		s.setPosition(out)
+		if err := s.setPosition(out); err != nil {
+			return err
+		}
 		s.setLoopRate(out)
 		s.Pub.Publish(msg)
 		return nil
@@ -35,13 +37,14 @@ func (s *ExtendedState) Send() error {
 	return nil
 }
 
-func (s *ExtendedState) setPosition(out custom.MapdExtendedOut) {
+func (s *ExtendedState) setPosition(out custom.MapdExtendedOut) error {
 	position, err := out.NewPosition()
-	if err == nil {
-		position.SetLatitude(s.state.Position.Lat())
-		position.SetLongitude(s.state.Position.Lon())
-		out.SetPosition(position)
+	if err != nil {
+		return err
 	}
+	position.SetLatitude(s.state.Position.Lat())
+	position.SetLongitude(s.state.Position.Lon())
+	return nil
 }
 
 func (s *ExtendedState) setPath(out custom.MapdExtendedOut) {

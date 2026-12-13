@@ -123,12 +123,20 @@ func GenerateOffline(s OfflineSettings) {
 	EnsureOfflineMapsDirectories(s)
 	file, err := os.Open(s.InputFile)
 	panicOnError(err, "could not open map pbf file")
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			slog.Warn("Failed to close map pbf file", "error", err)
+		}
+	}()
 
 	// The third parameter is the number of parallel decoders to use.
 	scanner := osmpbf.New(context.Background(), file, runtime.GOMAXPROCS(-1))
 	scanner.SkipRelations = true
-	defer scanner.Close()
+	defer func() {
+		if err := scanner.Close(); err != nil {
+			slog.Warn("Failed to close map pbf scanner", "error", err)
+		}
+	}()
 
 	scannedWays := []TmpWay{}
 	areas := generateAreas()

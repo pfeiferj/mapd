@@ -104,10 +104,17 @@ func TestValidateRejectsMissingFile(t *testing.T) {
 
 // --- DownloadFile ---------------------------------------------------------------------
 
+func writeTestResponse(t *testing.T, w http.ResponseWriter, body []byte) {
+	t.Helper()
+	if _, err := w.Write(body); err != nil {
+		t.Errorf("write test response: %v", err)
+	}
+}
+
 func TestDownloadWritesCompleteFileAndLeavesNoPart(t *testing.T) {
 	body := []byte("complete payload")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		writeTestResponse(t, w, body)
 	}))
 	defer srv.Close()
 
@@ -130,7 +137,7 @@ func TestDownloadRejectsShortBodyAgainstContentLength(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("only a few bytes"))
+		writeTestResponse(t, w, []byte("only a few bytes"))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -167,7 +174,7 @@ func TestDownloadDoesNotPublishOnHTTPError(t *testing.T) {
 func TestDownloadOverwritesStalePartFile(t *testing.T) {
 	body := []byte("fresh")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		writeTestResponse(t, w, body)
 	}))
 	defer srv.Close()
 
@@ -195,7 +202,7 @@ func TestDestinationDoesNotExistWhileTransferIsInFlight(t *testing.T) {
 	var midDestExists, midPartExists bool
 	checked := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(bytes.Repeat([]byte("a"), 4096))
+		writeTestResponse(t, w, bytes.Repeat([]byte("a"), 4096))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -205,7 +212,7 @@ func TestDestinationDoesNotExistWhileTransferIsInFlight(t *testing.T) {
 		midDestExists = destErr == nil
 		midPartExists = partErr == nil
 		close(checked)
-		w.Write(bytes.Repeat([]byte("b"), 4096))
+		writeTestResponse(t, w, bytes.Repeat([]byte("b"), 4096))
 	}))
 	defer srv.Close()
 
