@@ -1,3 +1,4 @@
+// Command mapd connects openpilot telemetry to offline map matching and speed suggestions.
 package main
 
 import (
@@ -21,7 +22,7 @@ type CarState struct {
 }
 
 func (c *CarState) Update(carData car.CarState) {
-	c.SetSpeed.Update(carData.VCruise() * ms.KPH_TO_MS)
+	c.SetSpeed.Update(carData.VCruise() * ms.KPHToMPS)
 	c.VEgo = carData.VEgo()
 	c.AEgo = carData.AEgo()
 	c.VCruise = carData.VCruise()
@@ -30,7 +31,7 @@ func (c *CarState) Update(carData car.CarState) {
 	if ms.Settings.EnableSpeed == 0 {
 		c.EnableSpeedActive = true
 	} else {
-		c.EnableSpeedActive = m.Abs(c.SetSpeed.Value-ms.Settings.EnableSpeed) < ms.ENABLE_SPEED_RANGE
+		c.EnableSpeedActive = m.Abs(c.SetSpeed.Value-ms.Settings.EnableSpeed) < ms.EnableSpeedRange
 	}
 	c.UpdateTime.Update()
 }

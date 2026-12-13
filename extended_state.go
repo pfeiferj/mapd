@@ -60,26 +60,26 @@ func (s *ExtendedState) setPath(out custom.MapdExtendedOut) {
 		point.SetLatitude(position.Lat())
 		point.SetLongitude(position.Lon())
 	}
-	point_idx := 0
+	pointIdx := 0
 	for _, curvature := range s.state.Curvatures {
-		for ; point_idx < path.Len(); point_idx++ {
-			point := path.At(point_idx)
+		for ; pointIdx < path.Len(); pointIdx++ {
+			point := path.At(pointIdx)
 			pos := m.NewPosition(point.Latitude(), point.Longitude())
 			if curvature.Pos.Equals(pos) {
 				point.SetCurvature(float32(curvature.Curvature))
-				point_idx++
+				pointIdx++
 				break
 			}
 		}
 	}
-	point_idx = 0
+	pointIdx = 0
 	for _, velocity := range s.state.TargetVelocities {
-		for ; point_idx < path.Len(); point_idx++ {
-			point := path.At(point_idx)
+		for ; pointIdx < path.Len(); pointIdx++ {
+			point := path.At(pointIdx)
 			pos := m.NewPosition(point.Latitude(), point.Longitude())
 			if velocity.Pos.Equals(pos) {
 				point.SetTargetVelocity(float32(velocity.Velocity))
-				point_idx++
+				pointIdx++
 				break
 			}
 		}

@@ -56,9 +56,9 @@ func TestHighwayClassEnumsInSync(t *testing.T) {
 // Every tag that maps to a stored class should also have a rank in the
 // highway hierarchy table.
 func TestHighwayClassTagsHaveRank(t *testing.T) {
-	for tag := range HIGHWAY_TAG_TO_CLASS {
-		if _, ok := HIGHWAY_RANK[tag]; !ok {
-			t.Errorf("tag %q has a highway class but no HIGHWAY_RANK entry", tag)
+	for tag := range HighwayTagToClass {
+		if _, ok := HighwayRank[tag]; !ok {
+			t.Errorf("tag %q has a highway class but no HighwayRank entry", tag)
 		}
 	}
 }

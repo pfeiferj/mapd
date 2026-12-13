@@ -115,7 +115,7 @@ func writeTestResponse(t *testing.T, w http.ResponseWriter, body []byte) {
 
 func TestDownloadWritesCompleteFileAndLeavesNoPart(t *testing.T) {
 	body := []byte("complete payload")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeTestResponse(t, w, body)
 	}))
 	defer srv.Close()
@@ -136,7 +136,7 @@ func TestDownloadWritesCompleteFileAndLeavesNoPart(t *testing.T) {
 // The server declares a Content-Length it does not honour -- the shape of a connection that drops
 // mid-body. Without the length check this lands as a short file that reads as a clean EOF.
 func TestDownloadRejectsShortBodyAgainstContentLength(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusOK)
 		writeTestResponse(t, w, []byte("only a few bytes"))
@@ -156,7 +156,7 @@ func TestDownloadRejectsShortBodyAgainstContentLength(t *testing.T) {
 }
 
 func TestDownloadDoesNotPublishOnHTTPError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusInternalServerError)
 	}))
 	defer srv.Close()
@@ -175,7 +175,7 @@ func TestDownloadDoesNotPublishOnHTTPError(t *testing.T) {
 // A leftover .part from a previous interrupted attempt must not contaminate the next one.
 func TestDownloadOverwritesStalePartFile(t *testing.T) {
 	body := []byte("fresh")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeTestResponse(t, w, body)
 	}))
 	defer srv.Close()
@@ -203,7 +203,7 @@ func TestDestinationDoesNotExistWhileTransferIsInFlight(t *testing.T) {
 
 	var midDestExists, midPartExists bool
 	checked := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeTestResponse(t, w, bytes.Repeat([]byte("a"), 4096))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()

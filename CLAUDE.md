@@ -45,7 +45,7 @@ instance (settings, map downloads).
 
 ### Process loop (`main.go`, root `main` package)
 `main.go` is the entrypoint: it loads settings, then runs a fixed-rate loop
-(`ms.LOOP_DELAY`, 50ms) that each tick: publishes the current `State` and
+(`ms.LoopDelay`, 50ms) that each tick: publishes the current `State` and
 `ExtendedState`, reads inbound settings changes (from openpilot via `mapdIn`
 or from the local CLI), reads `carState`/`modelV2`/`selfdriveState`/GPS from
 openpilot's bus, and — on a new GPS fix — re-resolves position against the
@@ -128,7 +128,7 @@ to forks; forks override behavior by supplying their own JSON files as
 described in `docs/overriding-internal-defaults.md`, not by editing these
 committed defaults.
 
-`MapdSettings` (current schema `SETTINGS_VERSION = 2`) groups related
+`MapdSettings` (current schema `SettingsVersion = 2`) groups related
 fields into nested structs rather than one flat struct:
 `SpeedLimitSettings` (`speed_limit` in JSON), `LogSettings` (`logger`),
 `SubscriberSettings` (`subscriber` — the shadow-mode flags read by

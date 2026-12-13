@@ -22,10 +22,13 @@ import (
 	"pfeifer.dev/mapd/utils"
 )
 
+// TmpNode holds a road coordinate in degrees before tile serialization.
 type TmpNode struct {
 	Latitude  float64
 	Longitude float64
 }
+
+// TmpWay stores the geometry and speed tags used to build offline ways.
 type TmpWay struct {
 	Name             string
 	Ref              string
@@ -39,18 +42,20 @@ type TmpWay struct {
 	OneWay           bool
 	HighwayClass     offline.HighwayClass
 	Nodes            []TmpNode
-	Id               int64
+	ID               int64
 
 	MaxSpeedConditional         string
 	MaxSpeedForwardConditional  string
 	MaxSpeedBackwardConditional string
 }
 
+// Area groups the ways assigned to one tile, including overlapping roads.
 type Area struct {
 	Box  m.Box
 	Ways []TmpWay
 }
 
+// OfflineSettings controls the input extract, output directory and tile coverage.
 type OfflineSettings struct {
 	Box                m.Box
 	OutputDirectory    string
@@ -59,44 +64,47 @@ type OfflineSettings struct {
 	Overlap            float64
 }
 
-var DEFAULT_SETTINGS = OfflineSettings{
+// DefaultSettings supplies the initial values for offline generation.
+var DefaultSettings = OfflineSettings{
 	OutputDirectory: fmt.Sprintf("%s/offline", params.GetBaseOpPath()),
 }
 
+// EnsureOfflineMapsDirectories prepares the output directory for generated tiles.
 func EnsureOfflineMapsDirectories(s OfflineSettings) {
 	if err := os.MkdirAll(s.OutputDirectory, 0o775); err != nil {
 		slog.Warn("could not make offline maps directory", "error", err, "directory", s.OutputDirectory)
 	}
 }
 
+// GenerateBoundsDirName returns the archive group directory for a tile.
 func GenerateBoundsDirName(a Area, s OfflineSettings) string {
 	p := a.Box.GroupPos()
 	return fmt.Sprintf("%s/%d/%d", s.OutputDirectory, int(p.Lat()), int(p.Lon()))
 }
 
-// Creates a file for a specific bounding box
+// GenerateBoundsFileName returns the tile path derived from its bounding coordinates.
 func GenerateBoundsFileName(a Area, s OfflineSettings) string {
 	dir := GenerateBoundsDirName(a, s)
 	return fmt.Sprintf("%s/%f_%f_%f_%f", dir, a.Box.MinPos.Lat(), a.Box.MinPos.Lon(), a.Box.MaxPos.Lat(), a.Box.MaxPos.Lon())
 }
 
 const (
-	latitudeAreas  = int(180 / ms.AREA_BOX_DEGREES)
-	longitudeAreas = int(360 / ms.AREA_BOX_DEGREES)
+	latitudeAreas  = int(180 / ms.AreaBoxDegrees)
+	longitudeAreas = int(360 / ms.AreaBoxDegrees)
 )
 
 func areaBox(latitudeIndex int, longitudeIndex int) m.Box {
-	minLatitude := -90 + float64(latitudeIndex)*ms.AREA_BOX_DEGREES
-	minLongitude := -180 + float64(longitudeIndex)*ms.AREA_BOX_DEGREES
+	minLatitude := -90 + float64(latitudeIndex)*ms.AreaBoxDegrees
+	minLongitude := -180 + float64(longitudeIndex)*ms.AreaBoxDegrees
 	return m.Box{
 		MinPos: m.NewPosition(minLatitude, minLongitude),
-		MaxPos: m.NewPosition(minLatitude+ms.AREA_BOX_DEGREES, minLongitude+ms.AREA_BOX_DEGREES),
+		MaxPos: m.NewPosition(minLatitude+ms.AreaBoxDegrees, minLongitude+ms.AreaBoxDegrees),
 	}
 }
 
 func areaIndexRange(minimum float64, maximum float64, origin float64, areaCount int) (int, int) {
-	first := int(math.Floor((minimum-origin)/ms.AREA_BOX_DEGREES)) - 1
-	last := int(math.Floor((maximum-origin)/ms.AREA_BOX_DEGREES)) + 1
+	first := int(math.Floor((minimum-origin)/ms.AreaBoxDegrees)) - 1
+	last := int(math.Floor((maximum-origin)/ms.AreaBoxDegrees)) + 1
 	return max(first, 0), min(last, areaCount-1)
 }
 
@@ -118,6 +126,7 @@ func panicOnError(err error, message string) {
 	}
 }
 
+// GenerateOffline scans the PBF extract and writes packed Cap’n Proto tiles.
 func GenerateOffline(s OfflineSettings) {
 	slog.Info("Generating Offline Map")
 	EnsureOfflineMapsDirectories(s)
@@ -173,7 +182,7 @@ func offlineWay(way *osm.Way) TmpWay {
 		MaxSpeedBackward: parseOfflineMaxSpeed(tags["maxspeed:backward"]),
 		MaxSpeedAdvisory: ParseMaxSpeed(tags["maxspeed:advisory"]),
 		Lanes:            uint8(lanes),
-		Id:               int64(way.ID),
+		ID:               int64(way.ID),
 		HighwayClass:     HighwayClassFromTag(tags["highway"]),
 
 		MaxSpeedConditional:         tags["maxspeed:conditional"],
@@ -264,7 +273,7 @@ func writeArea(s OfflineSettings, area Area) {
 }
 
 func writeOfflineWay(w offline.Way, way TmpWay) {
-	w.SetId(way.Id)
+	w.SetId(way.ID)
 	w.SetMinLat(way.Box.MinPos.Lat())
 	w.SetMinLon(way.Box.MinPos.Lon())
 	w.SetMaxLat(way.Box.MaxPos.Lat())
@@ -299,8 +308,8 @@ func areaForPosition(pos m.Position) (Area, bool) {
 		return Area{}, false
 	}
 
-	latitudeIndex := int(math.Ceil(latitude/ms.AREA_BOX_DEGREES)) + latitudeAreas/2 - 1
-	longitudeIndex := int(math.Ceil(longitude/ms.AREA_BOX_DEGREES)) + longitudeAreas/2 - 1
+	latitudeIndex := int(math.Ceil(latitude/ms.AreaBoxDegrees)) + latitudeAreas/2 - 1
+	longitudeIndex := int(math.Ceil(longitude/ms.AreaBoxDegrees)) + longitudeAreas/2 - 1
 	if latitudeIndex < 0 {
 		latitudeIndex = 0
 	}
@@ -311,6 +320,7 @@ func areaForPosition(pos m.Position) (Area, bool) {
 	return Area{Box: areaBox(latitudeIndex, longitudeIndex)}, true
 }
 
+// FindWaysAroundPosition loads the offline tile containing pos.
 func FindWaysAroundPosition(pos m.Position) (Offline, error) {
 	area, found := areaForPosition(pos)
 	if !found {
@@ -319,7 +329,7 @@ func FindWaysAroundPosition(pos m.Position) (Offline, error) {
 		return Offline{Loaded: false, box: cBox}, nil
 	}
 
-	boundsName := GenerateBoundsFileName(area, DEFAULT_SETTINGS)
+	boundsName := GenerateBoundsFileName(area, DefaultSettings)
 	slog.Info("Loading bounds file", "filename", boundsName)
 	data, err := os.ReadFile(boundsName)
 	o := ReadOffline(data)
@@ -358,6 +368,7 @@ func parseOfflineMaxSpeed(value string) float64 {
 	return ParseMaxSpeed(value)
 }
 
+// ParseMaxSpeed converts supported OSM speeds to meters per second and returns zero for unknown values.
 func ParseMaxSpeed(maxspeed string) float64 {
 	maxspeed = stripZonePrefix(maxspeed)
 	splitSpeed := strings.Split(maxspeed, " ")

@@ -1,3 +1,4 @@
+// Package params reads and atomically replaces openpilot parameter files.
 package params
 
 import (
@@ -10,8 +11,10 @@ import (
 	"github.com/gofrs/flock"
 )
 
-var ParamsPath string = "/data/params/d"
+// ParamsPath is the directory containing persistent openpilot parameters.
+var ParamsPath = "/data/params/d"
 
+// GetBaseOpPath selects device map storage when available, otherwise the working directory.
 func GetBaseOpPath() string {
 	exists, err := Exists("/data/media/0")
 	if err != nil {
@@ -19,17 +22,17 @@ func GetBaseOpPath() string {
 	}
 	if exists {
 		return "/data/media/0/osm"
-	} else {
-		return "."
 	}
+	return "."
 }
 
 // Params
 var (
-	MAPD_SETTINGS = ParamPath("MapdSettings")
+	// MapdSettings is the path of the persistent settings parameter.
+	MapdSettings = ParamPath("MapdSettings")
 )
 
-// exists returns whether the given file or directory exists
+// Exists returns whether the given file or directory exists
 func Exists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	if err == nil {
@@ -41,14 +44,17 @@ func Exists(path string) (bool, error) {
 	return false, errors.Wrap(err, "could not check param file stats")
 }
 
+// ParamPath resolves a parameter name relative to ParamsPath.
 func ParamPath(name string) string {
 	return filepath.Join(ParamsPath, name)
 }
 
+// GetParam reads the raw parameter bytes at path.
 func GetParam(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+// PutParam atomically replaces a parameter and syncs the containing directory.
 func PutParam(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	file, err := os.CreateTemp(dir, ".tmp_value_"+filepath.Base(path))
@@ -103,6 +109,7 @@ func cleanupTempParam(file *os.File, path string) {
 	}
 }
 
+// RemoveParam removes a parameter, treating an absent file as already removed.
 func RemoveParam(path string) error {
 	dir := filepath.Dir(path)
 	unlock, err := lockParams(dir)

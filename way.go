@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/pkg/errors"
 	"pfeifer.dev/mapd/cereal/custom"
 	"pfeifer.dev/mapd/cereal/log"
 	"pfeifer.dev/mapd/cereal/offline"
@@ -178,7 +177,7 @@ func extendCurrentWay(currentWay CurrentWay, location log.GpsLocationData, dista
 		}
 	}
 
-	return CurrentWay{SelectionType: custom.WaySelectionType_fail}, errors.New(fmt.Sprintf("could not find a current way, distance from last way=%f", distanceFromCurrentWay))
+	return CurrentWay{SelectionType: custom.WaySelectionType_fail}, fmt.Errorf("could not find a current way, distance from last way=%f", distanceFromCurrentWay)
 }
 
 func getPossibleWays(offlineMaps *maps.Offline, location log.GpsLocationData) []maps.Way {
@@ -203,7 +202,7 @@ func NextWays(location log.GpsLocationData, currentWay CurrentWay, offlineMaps *
 	wayIdx := currentWay.Way
 	forward := isForward
 	startPos := m.NewPosition(location.Latitude(), location.Longitude())
-	for dist < ms.MIN_WAY_DIST {
+	for dist < ms.MinWayDist {
 		d, err := wayIdx.DistanceToEnd(startPos, forward)
 		if err != nil || d <= 0 {
 			break

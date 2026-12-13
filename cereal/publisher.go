@@ -10,8 +10,10 @@ import (
 	"pfeifer.dev/mapd/settings"
 )
 
+// MessageCreator initializes a typed payload inside a cereal event.
 type MessageCreator[T any] func(log.Event) (T, error)
 
+// Publisher sends typed events to one service and supports periodic retransmission.
 type Publisher[T any] struct {
 	Pub     gomsgq.MsgqPublisher
 	creator MessageCreator[T]
@@ -21,6 +23,7 @@ type Publisher[T any] struct {
 	done    chan struct{}
 }
 
+// Send serializes and sends a message immediately, outside the periodic loop.
 func (p *Publisher[T]) Send(msg *capnp.Message) error {
 	b, err := msg.Marshal()
 	if err != nil {
@@ -30,6 +33,7 @@ func (p *Publisher[T]) Send(msg *capnp.Message) error {
 	return nil
 }
 
+// NewMessage allocates an event and returns its writable payload.
 func (p *Publisher[T]) NewMessage(valid bool) (msg *capnp.Message, obj T) {
 	arena := capnp.SingleSegment(nil)
 
@@ -123,6 +127,7 @@ func (p *Publisher[T]) autoPublishLoop(rate time.Duration) {
 	}
 }
 
+// NewPublisher opens a service queue without starting periodic publication.
 func NewPublisher[T any](name string, creator MessageCreator[T]) (publisher Publisher[T]) {
 	msgq := gomsgq.Msgq{}
 	err := msgq.Init(name, settings.GetSegmentSize(name), maxReaders())

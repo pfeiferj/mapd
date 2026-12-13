@@ -1,3 +1,4 @@
+// Package maps builds and queries offline road tiles derived from OpenStreetMap.
 package maps
 
 import (
@@ -6,7 +7,7 @@ import (
 	"time"
 )
 
-// Parsed form of one "<speed> @ (<condition>)" rule from an OSM conditional
+// ConditionalSpeedRule represents one "<speed> @ (<condition>)" rule from an OSM conditional
 // restriction like maxspeed:conditional. Only simple day/time conditions are
 // supported, rules with anything else (wet, PH, months, ...) are dropped at
 // parse time so they can never apply.
@@ -16,14 +17,17 @@ type ConditionalSpeedRule struct {
 	Times []TimeRange
 }
 
+// TimeRange uses minutes since midnight with an exclusive end; ranges may cross midnight.
 type TimeRange struct {
 	Start int // minutes since midnight
 	End   int // exclusive; End <= Start means the range wraps past midnight
 }
 
-const ALL_DAYS = uint8(0x7F)
+// AllDays selects all seven days of the week in a conditional speed rule.
+const AllDays = uint8(0x7F)
 
-var DAY_BITS = map[string]int{
+// DayBits maps OSM weekday abbreviations to bit positions starting with Monday.
+var DayBits = map[string]int{
 	"Mo": 0,
 	"Tu": 1,
 	"We": 2,
@@ -83,7 +87,7 @@ func splitOutsideParens(s string, sep byte) []string {
 }
 
 func parseConditionalRule(part string) (ConditionalSpeedRule, bool) {
-	rule := ConditionalSpeedRule{Days: ALL_DAYS}
+	rule := ConditionalSpeedRule{Days: AllDays}
 	valueCondition := strings.SplitN(part, "@", 2)
 	if len(valueCondition) != 2 {
 		return rule, false
@@ -131,14 +135,14 @@ func parseDays(token string) (uint8, bool) {
 func parseDayGroup(group string) (uint8, bool) {
 	bounds := strings.Split(group, "-")
 	if len(bounds) == 1 {
-		bit, ok := DAY_BITS[bounds[0]]
+		bit, ok := DayBits[bounds[0]]
 		return 1 << bit, ok
 	}
 	if len(bounds) != 2 {
 		return 0, false
 	}
-	start, okStart := DAY_BITS[bounds[0]]
-	end, okEnd := DAY_BITS[bounds[1]]
+	start, okStart := DayBits[bounds[0]]
+	end, okEnd := DayBits[bounds[1]]
 	if !okStart || !okEnd {
 		return 0, false
 	}

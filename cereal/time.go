@@ -11,6 +11,7 @@ static unsigned long long get_nsecs(void)
 */
 import "C"
 
+// GetTime returns monotonic nanoseconds for cereal event timestamps.
 func GetTime() uint64 {
 	return uint64(C.get_nsecs())
 }

@@ -2,6 +2,7 @@ package utils
 
 import "time"
 
+// LoopRateTrackerSize is the number of loop intervals retained for reporting.
 const LoopRateTrackerSize = 20
 
 // LoopRateTracker keeps a ring buffer of the last LoopRateTrackerSize cycle
@@ -12,6 +13,7 @@ type LoopRateTracker struct {
 	count     int
 }
 
+// Add records the elapsed time between two loop iterations.
 func (t *LoopRateTracker) Add(d time.Duration) {
 	t.durations[t.index] = d
 	t.index = (t.index + 1) % LoopRateTrackerSize

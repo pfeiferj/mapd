@@ -26,6 +26,7 @@ const (
 
 var docStyle = lipgloss.NewStyle().Margin(1, 2)
 
+// TickMsg triggers a refresh of live data in the terminal UI.
 type TickMsg time.Time
 
 func tickEvery() tea.Cmd {

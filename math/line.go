@@ -1,14 +1,17 @@
 package math
 
+// Line represents a finite segment between geographic positions.
 type Line struct {
 	Start, End Position
 }
 
+// LinePosition pairs a projected point with its fraction along the segment.
 type LinePosition struct {
 	Pos Position
 	T   float64
 }
 
+// NearestPosition projects pos onto the segment, clamping to its endpoints.
 func (l *Line) NearestPosition(pos Position) LinePosition {
 	AB := l.End.Subtract(l.Start)
 	AP := pos.Subtract(l.Start)

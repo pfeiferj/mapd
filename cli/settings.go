@@ -76,8 +76,8 @@ var settingsList = []list.Item{
 		jsonPath:    "speed_limit.speed_limit_offset",
 		value: func() string {
 			val := ms.Settings.SpeedLimitSettings.SpeedLimitOffset
-			mph := ms.MS_TO_MPH * val
-			kph := ms.MS_TO_KPH * val
+			mph := ms.MPSToMPH * val
+			kph := ms.MPSToKPH * val
 			return fmt.Sprintf("%f m/s, %f mph, %f kph", val, mph, kph)
 		},
 	},
@@ -137,8 +137,8 @@ var settingsList = []list.Item{
 		jsonPath:    "enable_speed",
 		value: func() string {
 			val := ms.Settings.EnableSpeed
-			mph := ms.MS_TO_MPH * val
-			kph := ms.MS_TO_KPH * val
+			mph := ms.MPSToMPH * val
+			kph := ms.MPSToKPH * val
 			return fmt.Sprintf("%f m/s, %f mph, %f kph", val, mph, kph)
 		},
 	},
@@ -221,7 +221,7 @@ var settingsList = []list.Item{
 		Type:        Bool,
 		state:       settingsInput,
 		jsonPath:    "logger.log_json",
-		value:       func() string { return fmt.Sprintf("%t", ms.Settings.LogSettings.LogJson) },
+		value:       func() string { return fmt.Sprintf("%t", ms.Settings.LogSettings.LogJSON) },
 	},
 	settingsItem{
 		title:       "Log Source Location",
@@ -440,8 +440,8 @@ func curveAndLimitSettings(p *ms.PersonalitySettings, jsonPrefix string) []list.
 			jsonPath:    jsonPrefix + "vision_curve_min_target_v",
 			value: func() string {
 				val := p.VisionCurveMinTargetV
-				mph := ms.MS_TO_MPH * val
-				kph := ms.MS_TO_KPH * val
+				mph := ms.MPSToMPH * val
+				kph := ms.MPSToKPH * val
 				return fmt.Sprintf("%f m/s, %f mph, %f kph", val, mph, kph)
 			},
 		},
@@ -509,8 +509,10 @@ var unitsList = []list.Item{
 	},
 }
 
+// SettingType determines how the console collects and encodes a setting.
 type SettingType int
 
+// String and the other input types select the editor for a setting.
 const (
 	String SettingType = iota
 	Float
@@ -520,8 +522,10 @@ const (
 	Options
 )
 
+// SpeedUnit identifies the units entered before conversion to meters per second.
 type SpeedUnit int
 
+// Ms denotes meters per second, the unit used in settings messages.
 const (
 	Ms SpeedUnit = iota
 	Mph
@@ -750,9 +754,9 @@ func (m *settingsModel) setInputValue(input custom.MapdIn) {
 func (m *settingsModel) speedInMeters(val float64) float64 {
 	switch m.speedUnit {
 	case Mph:
-		val *= ms.MPH_TO_MS
+		val *= ms.MPHToMPS
 	case Kph:
-		val *= ms.KPH_TO_MS
+		val *= ms.KPHToMPS
 	}
 	return val
 }

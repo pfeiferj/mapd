@@ -14,23 +14,28 @@ import (
 	"github.com/Jeffail/gabs/v2"
 )
 
-const SETTINGS_VERSION = 2 // Used for migrations
+// SettingsVersion identifies the schema written to the persistent MapdSettings parameter.
+const SettingsVersion = 2 // Used for migrations
 
+// Settings holds the live configuration shared by the service loop and the console.
 var Settings = MapdSettings{
-	SettingsVersion:    SETTINGS_VERSION,
+	SettingsVersion:    SettingsVersion,
 	downloadProgress:   make(chan DownloadProgress, 1),
 	currentPersonality: log.LongitudinalPersonality_standard,
 }
 
+// SpeedLimitPriority selects how map and external speed limits compete.
 type SpeedLimitPriority string
 
+// Speed limit priorities control how map and external sources are combined.
 const (
-	PRIORITY_MAP      = "map"
-	PRIORITY_EXTERNAL = "external"
-	PRIORITY_HIGHEST  = "highest"
-	PRIORITY_LOWEST   = "lowest"
+	PriorityMap      = "map"
+	PriorityExternal = "external"
+	PriorityHighest  = "highest"
+	PriorityLowest   = "lowest"
 )
 
+// MapdSettings combines persistent preferences with runtime state for the current session.
 type MapdSettings struct {
 	msgqQueueSizeOverride               *int64
 	downloadProgress                    chan DownloadProgress
@@ -57,6 +62,7 @@ type MapdSettings struct {
 	Personalities                       Personalities      `json:"personalities"`
 }
 
+// SpeedLimitSettings controls limit selection, offsets and driver confirmation.
 type SpeedLimitSettings struct {
 	PressGasToAcceptSpeedLimit          bool    `json:"press_gas_to_accept_speed_limit"`
 	PressGasToOverrideSpeedLimit        bool    `json:"press_gas_to_override_speed_limit"`
@@ -69,18 +75,21 @@ type SpeedLimitSettings struct {
 	SpeedLimitOffset                    float32 `json:"speed_limit_offset"`
 }
 
+// LogSettings controls the log threshold, output format and source annotations.
 type LogSettings struct {
 	LogLevel  string `json:"log_level"`
-	LogJson   bool   `json:"log_json"`
+	LogJSON   bool   `json:"log_json"`
 	LogSource bool   `json:"log_source"`
 }
 
+// Personalities groups tuning values by openpilot driving profile.
 type Personalities struct {
 	Relaxed    PersonalitySettings `json:"relaxed"`
 	Standard   PersonalitySettings `json:"standard"`
 	Aggressive PersonalitySettings `json:"aggressive"`
 }
 
+// PersonalitySettings sets acceleration, jerk, timing and curve targets for one profile.
 type PersonalitySettings struct {
 	TargetSpeedJerk                         float32 `json:"target_speed_jerk"`
 	TargetSpeedAccel                        float32 `json:"target_speed_accel"`
@@ -94,6 +103,7 @@ type PersonalitySettings struct {
 	SpeedUpForNextSpeedLimit                bool    `json:"speed_up_for_next_speed_limit"`
 }
 
+// SubscriberSettings selects which service subscriptions use shadow readers.
 type SubscriberSettings struct {
 	ShadowCarState            bool `json:"shadow_car_state"`
 	ShadowModelV2             bool `json:"shadow_model_v2"`
@@ -102,8 +112,9 @@ type SubscriberSettings struct {
 	ShadowSelfdriveState      bool `json:"shadow_selfdrive_state"`
 }
 
+// Default initializes settings from the defaults document and any local override.
 func (s *MapdSettings) Default() {
-	err := json.Unmarshal(defaultsJson, s) // load included default settings first to ensure all values have a default
+	err := json.Unmarshal(defaultsJSON, s) // load included default settings first to ensure all values have a default
 	if err != nil {
 		slog.Warn("failed to load default settings", "error", err)
 		return
@@ -130,9 +141,10 @@ func (s *MapdSettings) Default() {
 	}
 }
 
+// Recommended applies the recommended configuration and any local override.
 func (s *MapdSettings) Recommended() {
 	if _, err := os.Stat("/data/openpilot/mapd_recommended.json"); err != nil {
-		if err := json.Unmarshal(recommendedJson, s); err != nil {
+		if err := json.Unmarshal(recommendedJSON, s); err != nil {
 			slog.Warn("failed to load recommended settings", "error", err)
 		}
 		return
@@ -155,8 +167,9 @@ func loadRecommendedOverride(settings *MapdSettings) {
 	}
 }
 
+// Load reads the persistent settings parameter and migrates older documents.
 func (s *MapdSettings) Load() (success bool) {
-	data, err := params.GetParam(params.MAPD_SETTINGS)
+	data, err := params.GetParam(params.MapdSettings)
 	if err != nil {
 		slog.Warn("failed to read MAPD_SETTINGS param", "error", err)
 		return false
@@ -179,6 +192,7 @@ func (s *MapdSettings) Load() (success bool) {
 	return true
 }
 
+// LoadChanges applies an edited JSON document to the current configuration.
 func (s *MapdSettings) LoadChanges(data *gabs.Container) (success bool) {
 	jsonString := data.Bytes()
 	err := json.Unmarshal(jsonString, s)
@@ -192,6 +206,7 @@ func (s *MapdSettings) LoadChanges(data *gabs.Container) (success bool) {
 	return true
 }
 
+// Unmarshal decodes settings bytes and reports whether decoding succeeded.
 func (s *MapdSettings) Unmarshal(b []byte) (success bool) {
 	s.Default() // set defaults so settings not already in param are defaulted
 	err := json.Unmarshal(b, s)
@@ -205,6 +220,7 @@ func (s *MapdSettings) Unmarshal(b []byte) (success bool) {
 	return true
 }
 
+// LoadWithRetries retries loading while the persistent parameter is unavailable.
 func (s *MapdSettings) LoadWithRetries(tries int) {
 	for range tries {
 		if s.Load() {
@@ -215,14 +231,15 @@ func (s *MapdSettings) LoadWithRetries(tries int) {
 	s.Save()
 }
 
+// Save writes the current preferences to the persistent settings parameter.
 func (s *MapdSettings) Save() {
-	s.SettingsVersion = SETTINGS_VERSION
+	s.SettingsVersion = SettingsVersion
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		slog.Error("failed to marshal settings to json", "error", err)
 		return
 	}
-	err = params.PutParam(params.MAPD_SETTINGS, data)
+	err = params.PutParam(params.MapdSettings, data)
 	if err != nil {
 		slog.Error("failed to save MAPD_SETTINGS param", "error", err)
 		return
@@ -233,7 +250,7 @@ func (s *MapdSettings) setupLogger() {
 	handlerOptions := slog.HandlerOptions{
 		AddSource: s.LogSettings.LogSource,
 	}
-	if s.LogSettings.LogJson {
+	if s.LogSettings.LogJSON {
 		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &handlerOptions)))
 	} else {
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &handlerOptions)))
@@ -256,6 +273,7 @@ func (s *MapdSettings) setLogLevel() {
 	}
 }
 
+// GetDownloadProgress polls for an update without blocking the service loop.
 func (s *MapdSettings) GetDownloadProgress() (progress DownloadProgress, success bool) {
 	select {
 	case progress = <-s.downloadProgress:
@@ -269,6 +287,7 @@ func (s *MapdSettings) GetDownloadProgress() (progress DownloadProgress, success
 	return
 }
 
+// ExternalSpeedLimit returns the limit supplied by openpilot in meters per second.
 func (s *MapdSettings) ExternalSpeedLimit() float32 {
 	return s.externalSpeedLimit
 }
@@ -313,7 +332,7 @@ func (s *MapdSettings) handleControl(input custom.MapdIn) bool {
 		s.Default()
 		s.Load()
 	case custom.MapdInputType_saveSettings:
-		s.SettingsVersion = SETTINGS_VERSION
+		s.SettingsVersion = SettingsVersion
 		settingsSnapshot := *s
 		go settingsSnapshot.Save()
 	case custom.MapdInputType_loadPersistentSettings:
@@ -499,11 +518,12 @@ func (s *MapdSettings) handleLegacyLogger(input custom.MapdIn) {
 		s.LogSettings.LogSource = input.Bool()
 		s.setupLogger()
 	case custom.MapdInputType_setLogJson:
-		s.LogSettings.LogJson = input.Bool()
+		s.LogSettings.LogJSON = input.Bool()
 		s.setupLogger()
 	}
 }
 
+// PrioritySpeedLimit resolves the enabled speed sources according to the configured priority.
 func (s *MapdSettings) PrioritySpeedLimit(mapLimit float32) float32 {
 	if !s.SpeedLimitControlEnabled && !s.ExternalSpeedLimitControlEnabled {
 		return 0
@@ -519,13 +539,13 @@ func (s *MapdSettings) PrioritySpeedLimit(mapLimit float32) float32 {
 
 func selectPrioritySpeed(mapLimit, externalLimit float32, priority string) float32 {
 	switch priority {
-	case PRIORITY_EXTERNAL:
+	case PriorityExternal:
 		if externalLimit != 0 {
 			return externalLimit
 		}
-	case PRIORITY_HIGHEST:
+	case PriorityHighest:
 		return max(mapLimit, externalLimit)
-	case PRIORITY_LOWEST:
+	case PriorityLowest:
 		if mapLimit != 0 && externalLimit != 0 {
 			return min(mapLimit, externalLimit)
 		}
@@ -555,7 +575,7 @@ func (s *MapdSettings) setSetting(input custom.MapdIn) {
 		slog.Error("failed to read json path string", "error", err)
 		return
 	}
-	var value any = nil
+	var value any
 	switch input.Type() {
 	case custom.MapdInputType_setJsonPathText:
 		textVal, err := input.Str()
@@ -578,10 +598,12 @@ func (s *MapdSettings) setSetting(input custom.MapdIn) {
 	s.LoadChanges(jsonParsed)
 }
 
+// ResetSpeedLimitAccepted clears confirmation for a new limit.
 func (s *MapdSettings) ResetSpeedLimitAccepted() {
 	s.speedLimitAccepted = false
 }
 
+// SpeedLimitAccepted also returns true when driver confirmation is disabled.
 func (s *MapdSettings) SpeedLimitAccepted() bool {
 	if !s.SpeedLimitSettings.SpeedLimitChangeRequiresAccept {
 		return true
@@ -589,14 +611,17 @@ func (s *MapdSettings) SpeedLimitAccepted() bool {
 	return s.speedLimitAccepted
 }
 
+// AcceptSpeedLimit records driver approval of the current limit.
 func (s *MapdSettings) AcceptSpeedLimit() {
 	s.speedLimitAccepted = true
 }
 
+// SetPersonality selects the driving profile reported by selfdriveState.
 func (s *MapdSettings) SetPersonality(p log.LongitudinalPersonality) {
 	s.currentPersonality = p
 }
 
+// CurrentPersonality returns the tuning values for the active driving profile.
 func (s *MapdSettings) CurrentPersonality() PersonalitySettings {
 	switch s.currentPersonality {
 	case log.LongitudinalPersonality_aggressive:

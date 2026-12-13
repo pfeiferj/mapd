@@ -12,7 +12,7 @@ type downloadProgressModel struct {
 	valid  bool
 }
 
-func (m downloadProgressModel) Update(msg tea.Msg, mm *uiModel) (downloadProgressModel, tea.Cmd) {
+func (m downloadProgressModel) Update(_ tea.Msg, mm *uiModel) (downloadProgressModel, tea.Cmd) {
 	m.valid = mm.extendedDataValid
 	m.output = mm.extendedData
 

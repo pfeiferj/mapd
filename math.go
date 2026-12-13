@@ -63,11 +63,11 @@ func GetStateCurvatures(state *State) ([]m.Curvature, error) {
 		}
 	}
 
-	average_curvatures, err := GetAverageCurvatures(curvatures)
+	averageCurvatures, err := GetAverageCurvatures(curvatures)
 	if err != nil {
 		return []m.Curvature{}, errors.Wrap(err, "could not get average curvatures from curvatures")
 	}
-	return average_curvatures, nil
+	return averageCurvatures, nil
 }
 
 type Velocity struct {
@@ -93,12 +93,12 @@ func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity) (
 	return velocities
 }
 
-func GetAverageCurvatures(curvatures []m.Curvature) (average_curvatures []m.Curvature, err error) {
+func GetAverageCurvatures(curvatures []m.Curvature) (averageCurvatures []m.Curvature, err error) {
 	if len(curvatures) < 3 {
 		return []m.Curvature{}, errors.New("not enough curvatures to average")
 	}
 
-	average_curvatures = make([]m.Curvature, len(curvatures)-2)
+	averageCurvatures = make([]m.Curvature, len(curvatures)-2)
 
 	for i := 0; i < len(curvatures)-2; i++ {
 		a := curvatures[i].Curvature
@@ -109,7 +109,7 @@ func GetAverageCurvatures(curvatures []m.Curvature) (average_curvatures []m.Curv
 		cl := curvatures[i+2].ArcLength
 
 		if al+bl+cl == 0 {
-			average_curvatures[i] = curvatures[i+2]
+			averageCurvatures[i] = curvatures[i+2]
 			continue
 		}
 
@@ -117,15 +117,15 @@ func GetAverageCurvatures(curvatures []m.Curvature) (average_curvatures []m.Curv
 		avg.Curvature = (a*al + b*bl + c*cl) / (al + bl + cl)
 		avg.ArcLength = (curvatures[i].ArcLength + curvatures[i+1].ArcLength + curvatures[i+2].ArcLength) / 3
 		avg.Angle = (curvatures[i].Angle + curvatures[i+1].Angle + curvatures[i+2].Angle) / 3
-		average_curvatures[i] = avg
+		averageCurvatures[i] = avg
 	}
 
-	return average_curvatures, nil
+	return averageCurvatures, nil
 }
 
 func GetCurvatures(positions []m.Position) (curvatures []m.Curvature, err error) {
 	if len(positions) < 3 {
-		return []m.Curvature{}, errors.New(fmt.Sprintf("not enough points to calculate curvatures. len(points): %d", len(positions)))
+		return []m.Curvature{}, fmt.Errorf("not enough points to calculate curvatures. len(points): %d", len(positions))
 	}
 	curvatures = make([]m.Curvature, len(positions)-2)
 

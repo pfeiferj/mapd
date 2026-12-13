@@ -6,49 +6,57 @@ import (
 	ms "pfeifer.dev/mapd/settings"
 )
 
+// Box bounds a region by minimum and maximum geographic coordinates.
 type Box struct {
 	MinPos Position
 	MaxPos Position
 }
 
+// PosInside includes points on the boundary.
 func (b *Box) PosInside(p Position) bool {
 	return p.Lat() >= b.MinPos.Lat() && p.Lat() <= b.MaxPos.Lat() && p.Lon() >= b.MinPos.Lon() && p.Lon() <= b.MaxPos.Lon()
 }
 
+// GroupPos returns the coordinate used to group tiles into archive directories.
 func (b *Box) GroupPos() Position {
-	group_lat_directory := math.Floor(b.MinPos.Lat()/float64(ms.GROUP_AREA_BOX_DEGREES)) * ms.GROUP_AREA_BOX_DEGREES
-	group_lon_directory := math.Floor(b.MinPos.Lon()/float64(ms.GROUP_AREA_BOX_DEGREES)) * ms.GROUP_AREA_BOX_DEGREES
-	return NewPosition(group_lat_directory, group_lon_directory)
+	groupLatDirectory := math.Floor(b.MinPos.Lat()/float64(ms.GroupAreaBoxDegrees)) * ms.GroupAreaBoxDegrees
+	groupLonDirectory := math.Floor(b.MinPos.Lon()/float64(ms.GroupAreaBoxDegrees)) * ms.GroupAreaBoxDegrees
+	return NewPosition(groupLatDirectory, groupLonDirectory)
 }
 
+// AreaPos returns the coordinate used to identify an individual map tile.
 func (b *Box) AreaPos() Position {
-	area_lat_directory := math.Floor(b.MinPos.Lat()/float64(ms.AREA_BOX_DEGREES)) * ms.AREA_BOX_DEGREES
-	area_lon_directory := math.Floor(b.MinPos.Lon()/float64(ms.AREA_BOX_DEGREES)) * ms.AREA_BOX_DEGREES
-	return NewPosition(area_lat_directory, area_lon_directory)
+	areaLatDirectory := math.Floor(b.MinPos.Lat()/float64(ms.AreaBoxDegrees)) * ms.AreaBoxDegrees
+	areaLonDirectory := math.Floor(b.MinPos.Lon()/float64(ms.AreaBoxDegrees)) * ms.AreaBoxDegrees
+	return NewPosition(areaLatDirectory, areaLonDirectory)
 }
 
-func (a *Box) Overlapping(b Box) bool {
-	intersect := !(a.MinPos.Lat() > b.MaxPos.Lat() ||
-		a.MaxPos.Lat() < b.MinPos.Lat() ||
-		a.MinPos.Lon() > b.MaxPos.Lon() ||
-		a.MaxPos.Lon() < b.MinPos.Lon())
-	aMinInside := b.PosInside(a.MinPos)
-	bMinInside := a.PosInside(b.MinPos)
-	aMaxInside := b.PosInside(a.MaxPos)
-	bMaxInside := a.PosInside(b.MaxPos)
-	return intersect || aMinInside || bMinInside || aMaxInside || bMaxInside
+// Overlapping reports whether the boxes intersect.
+func (b *Box) Overlapping(other Box) bool {
+	intersect := !(b.MinPos.Lat() > other.MaxPos.Lat() ||
+		b.MaxPos.Lat() < other.MinPos.Lat() ||
+		b.MinPos.Lon() > other.MaxPos.Lon() ||
+		b.MaxPos.Lon() < other.MinPos.Lon())
+	minInside := other.PosInside(b.MinPos)
+	otherMinInside := b.PosInside(other.MinPos)
+	maxInside := other.PosInside(b.MaxPos)
+	otherMaxInside := b.PosInside(other.MaxPos)
+	return intersect || minInside || otherMinInside || maxInside || otherMaxInside
 }
 
-func (a *Box) Contains(b Box) bool {
-	bMinInside := a.PosInside(b.MinPos)
-	bMaxInside := a.PosInside(b.MaxPos)
-	return bMinInside && bMaxInside
+// Contains reports whether both corners of other lie inside b.
+func (b *Box) Contains(other Box) bool {
+	otherMinInside := b.PosInside(other.MinPos)
+	otherMaxInside := b.PosInside(other.MaxPos)
+	return otherMinInside && otherMaxInside
 }
 
-func (a *Box) Equals(b Box) bool {
-	return a.MinPos.Equals(b.MinPos) && a.MaxPos.Equals(b.MaxPos)
+// Equals compares the minimum and maximum positions of the boxes.
+func (b *Box) Equals(other Box) bool {
+	return b.MinPos.Equals(other.MinPos) && b.MaxPos.Equals(other.MaxPos)
 }
 
+// Overlap adjusts the box margins by the supplied angular distance.
 func (b *Box) Overlap(overlap float64) Box {
 	return Box{
 		MinPos: NewPosition(b.MinPos.Lat()-overlap, b.MinPos.Lon()-overlap),
