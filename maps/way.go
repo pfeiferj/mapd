@@ -2,7 +2,6 @@ package maps
 
 import (
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -478,13 +477,21 @@ func (w *Way) DistanceFrom(pos m.Position) (DistanceResult, error) {
 	return res, nil
 }
 
-// NodesInTravelOrder returns the nodes from the start of travel to the end.
-func (w *Way) NodesInTravelOrder(isForward bool) []m.Position {
-	nodes := w.Nodes.Slice()
-	if !isForward {
-		slices.Reverse(nodes)
+// AppendNodesInTravelOrder skips the shared junction when joining consecutive ways.
+func (w *Way) AppendNodesInTravelOrder(dst []m.Position, forward, skipFirst bool) []m.Position {
+	n := w.Nodes.Len()
+	start := 0
+	if skipFirst {
+		start = 1
 	}
-	return nodes
+	for i := start; i < n; i++ {
+		idx := i
+		if !forward {
+			idx = n - 1 - i
+		}
+		dst = append(dst, w.Nodes.At(idx))
+	}
+	return dst
 }
 
 // GetStartEnd orders the terminal nodes in the requested direction of travel.

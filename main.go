@@ -118,11 +118,12 @@ func (state *State) updatePosition(location log.GpsLocationData, lastMapLoadAtte
 		slog.Debug("could not get next way", "error", err)
 	}
 
-	state.Curvatures, err = GetStateCurvatures(state)
+	state.Path.Update(&state.CurrentWay, state.NextWays)
+	state.Curvatures, err = GetMapCurvatures(state.Path)
 	if err != nil {
 		slog.Debug("could not get curvatures from current state", "error", err)
 	}
-	state.TargetVelocities = GetTargetVelocities(state.Curvatures, state.TargetVelocities)
+	state.TargetVelocities = state.targetVelocities(state.Curvatures, float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA))
 }
 
 func publishUpdates(state *State, extendedState *ExtendedState) {

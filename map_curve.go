@@ -92,36 +92,15 @@ func curveTriggerDistance(s *State, tv *Velocity) float32 {
 	return triggerDistance
 }
 
-func GetStateCurvatures(state *State) ([]m.Curvature, error) {
-	positions := GetStatePath(state)
+func GetMapCurvatures(path Path) ([]m.Curvature, error) {
+	positions := path.Positions
 
 	curvatures, err := m.CalculateCurvatures(positions)
 	if err != nil {
 		return []m.Curvature{}, errors.Wrap(err, "could not get curvatures from points")
 	}
 
-	// set the merge nodes to be straight to help balance out issues with map representation
-	for _, junction := range laneTransitions(state) {
-		if junction >= 2 {
-			curvatures[junction-2].Curvature = 0.0015
-			curvatures[junction-1].Curvature = 0.0015
-		}
-		// also include nodes within 15 meters
-		for i := junction - 3; i >= 0; i-- {
-
-			if positions[junction].DistanceTo(positions[i]) > 15 {
-				break
-			}
-			curvatures[i].Curvature = 0.0015
-		}
-		// also include forward nodes within 15 meters
-		for i := junction; i < len(curvatures); i++ {
-			if positions[junction].DistanceTo(positions[i]) > 15 {
-				break
-			}
-			curvatures[i].Curvature = 0.0015
-		}
-	}
+	correctLaneTransitions(path, curvatures)
 
 	averageCurvatures, err := m.AverageCurvatures(curvatures)
 	if err != nil {
@@ -130,25 +109,76 @@ func GetStateCurvatures(state *State) ([]m.Curvature, error) {
 	return averageCurvatures, nil
 }
 
+func correctLaneTransitions(path Path, curvatures []m.Curvature) {
+	const radiusMeters = 15
+	const mergeCurvature = 0.0015
+	for _, junction := range path.LaneTransitions {
+		pos := path.Positions[junction]
+		// Curvature i is centered on path position i+1. Include the junction
+		// in the backward scan and start the forward scan one sample later.
+		for i := junction - 1; i >= 0; i-- {
+			if pos.DistanceTo(curvatures[i].Pos) > radiusMeters {
+				break
+			}
+			curvatures[i].Curvature = mergeCurvature
+		}
+		for i := junction; i < len(curvatures); i++ {
+			if pos.DistanceTo(curvatures[i].Pos) > radiusMeters {
+				break
+			}
+			curvatures[i].Curvature = mergeCurvature
+		}
+	}
+}
+
 type Velocity struct {
 	Pos             m.Position
 	Velocity        float64
 	TriggerDistance float32
 }
 
-func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity) (velocities []Velocity) {
-	velocities = make([]Velocity, len(curvatures))
+func (s *State) targetVelocities(curvatures []m.Curvature, targetLatA float64) []Velocity {
+	// For short lists, the backward scan costs less than hashing both lists.
+	const scanLimit = 128
+	indexed := len(s.TargetVelocities) > scanLimit && len(curvatures) > scanLimit
+	if indexed {
+		s.indexTriggerDistances()
+	}
+	velocities := make([]Velocity, len(curvatures))
 	for i, curv := range curvatures {
 		if curv.Curvature == 0 {
 			continue
 		}
-		velocities[i].Velocity = math.Pow(float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA)/curv.Curvature, 1.0/2)
-		velocities[i].Pos = curv.Pos
-		for _, t := range previousTargets {
-			if velocities[i].Pos.Equals(t.Pos) {
-				velocities[i].TriggerDistance = t.TriggerDistance
+		v := &velocities[i]
+		v.Velocity = math.Sqrt(targetLatA / curv.Curvature)
+		v.Pos = curv.Pos
+		if indexed {
+			v.TriggerDistance = s.triggerDistances[curv.Pos]
+			continue
+		}
+		for j := len(s.TargetVelocities) - 1; j >= 0; j-- {
+			t := &s.TargetVelocities[j]
+			if curv.Pos.Equals(t.Pos) {
+				v.TriggerDistance = t.TriggerDistance
+				break
 			}
 		}
 	}
 	return velocities
+}
+
+func (s *State) indexTriggerDistances() {
+	clear(s.triggerDistances)
+	// Only active triggers need storage. A later zero cancels an earlier
+	// trigger at the same position, matching the old backward search.
+	for _, t := range s.TargetVelocities {
+		if t.TriggerDistance == 0 {
+			delete(s.triggerDistances, t.Pos)
+			continue
+		}
+		if s.triggerDistances == nil {
+			s.triggerDistances = make(map[m.Position]float32)
+		}
+		s.triggerDistances[t.Pos] = t.TriggerDistance
+	}
 }
