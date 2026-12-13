@@ -5,6 +5,7 @@ import (
 
 	"pfeifer.dev/mapd/cereal/log"
 	ms "pfeifer.dev/mapd/settings"
+	"pfeifer.dev/mapd/utils"
 )
 
 type GpsSub struct {
@@ -28,8 +29,8 @@ func (s *GpsSub) Read() (locationData log.GpsLocationData, success bool) {
 }
 
 func (s *GpsSub) Close() {
-	s.gpsLocation.Sub.Msgq.Close()
-	s.gpsLocationExternal.Sub.Msgq.Close()
+	utils.CloseAndLog(s.gpsLocation.Sub.Msgq.Close, "gpsLocation")
+	utils.CloseAndLog(s.gpsLocationExternal.Sub.Msgq.Close, "gpsLocationExternal")
 }
 
 func GetGpsSub() (gpsSub GpsSub) {

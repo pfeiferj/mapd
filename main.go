@@ -10,6 +10,7 @@ import (
 	"pfeifer.dev/mapd/maps"
 	m "pfeifer.dev/mapd/math"
 	ms "pfeifer.dev/mapd/settings"
+	"pfeifer.dev/mapd/utils"
 )
 
 const mapLoadRetryDelay = time.Second
@@ -33,32 +34,32 @@ func main() {
 		state: &state,
 	}
 	extendedState.Pub.StartAutoPublish(time.Second)
+	defer utils.CloseAndLog(extendedState.Pub.Pub.Msgq.Close, "mapdExtendedOut")
 	defer extendedState.Pub.Stop()
-	defer extendedState.Pub.Pub.Msgq.Close()
 
 	pub := cereal.NewPublisher("mapdOut", cereal.MapdOutCreator)
 	pub.StartAutoPublish(ms.LOOP_DELAY)
+	defer utils.CloseAndLog(pub.Pub.Msgq.Close, "mapdOut")
 	defer pub.Stop()
-	defer pub.Pub.Msgq.Close()
 	state.Publisher = &pub
 
 	sub := cereal.NewSubscriber("mapdIn", cereal.MapdInReader, false, false)
-	defer sub.Sub.Msgq.Close()
+	defer utils.CloseAndLog(sub.Sub.Msgq.Close, "mapdIn")
 
 	cli := cereal.NewSubscriber("mapdCli", cereal.MapdInReader, false, false)
-	defer cli.Sub.Msgq.Close()
+	defer utils.CloseAndLog(cli.Sub.Msgq.Close, "mapdCli")
 
 	gps := cereal.GetGpsSub()
 	defer gps.Close()
 
 	car := cereal.NewSubscriber("carState", cereal.CarStateReader, true, ms.Settings.SubscriberSettings.ShadowCarState)
-	defer car.Sub.Msgq.Close()
+	defer utils.CloseAndLog(car.Sub.Msgq.Close, "carState")
 
 	model := cereal.NewSubscriber("modelV2", cereal.ModelV2Reader, true, ms.Settings.SubscriberSettings.ShadowModelV2)
-	defer model.Sub.Msgq.Close()
+	defer utils.CloseAndLog(model.Sub.Msgq.Close, "modelV2")
 
 	selfdriveState := cereal.NewSubscriber("selfdriveState", cereal.SelfdriveStateReader, true, ms.Settings.SubscriberSettings.ShadowSelfdriveState)
-	defer selfdriveState.Sub.Msgq.Close()
+	defer utils.CloseAndLog(selfdriveState.Sub.Msgq.Close, "selfdriveState")
 
 	lastLoopTime := time.Now()
 

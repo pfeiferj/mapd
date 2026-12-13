@@ -94,7 +94,9 @@ func DownloadFile(url string, destPath string) (err error) {
 	// On any failure below, drop the partial file rather than leaving it to be mistaken for good
 	// data later. Named return + defer so every early return is covered.
 	defer func() {
-		out.Close()
+		if out != nil {
+			closeDownloadResource(out)
+		}
 		if err != nil {
 			_ = os.Remove(partPath)
 		}
@@ -104,7 +106,7 @@ func DownloadFile(url string, destPath string) (err error) {
 	if err != nil {
 		return errors.Wrap(err, "could not download the file data")
 	}
-	defer resp.Body.Close()
+	defer closeDownloadResource(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return errors.Errorf("download received bad status: %s", resp.Status)
@@ -121,7 +123,9 @@ func DownloadFile(url string, destPath string) (err error) {
 	if err = out.Sync(); err != nil {
 		return errors.Wrap(err, "could not fsync downloaded file")
 	}
-	if err = out.Close(); err != nil {
+	err = out.Close()
+	out = nil
+	if err != nil {
 		return errors.Wrap(err, "could not close downloaded file")
 	}
 
@@ -130,6 +134,12 @@ func DownloadFile(url string, destPath string) (err error) {
 		return errors.Wrap(err, "could not move downloaded file into place")
 	}
 	return nil
+}
+
+func closeDownloadResource(resource io.Closer) {
+	if err := resource.Close(); err != nil {
+		slog.Warn("Failed to close download resource", "error", err)
+	}
 }
 
 // ValidateArchive reads the whole gzip+tar stream and discards it, purely to prove the archive is
@@ -144,13 +154,13 @@ func ValidateArchive(path string) error {
 	if err != nil {
 		return errors.Wrap(err, "could not open archive for validation")
 	}
-	defer file.Close()
+	defer closeDownloadResource(file)
 
 	reader, err := gzip.NewReader(file)
 	if err != nil {
 		return errors.Wrap(err, "could not parse archive gzip header")
 	}
-	defer reader.Close()
+	defer closeDownloadResource(reader)
 
 	tr := tar.NewReader(reader)
 	entries := 0
@@ -213,7 +223,9 @@ func writeFileAtomic(target string, mode os.FileMode, r io.Reader) (err error) {
 		return errors.Wrap(err, "could not open extract target")
 	}
 	defer func() {
-		f.Close()
+		if f != nil {
+			closeDownloadResource(f)
+		}
 		if err != nil {
 			_ = os.Remove(partPath)
 		}
@@ -224,7 +236,9 @@ func writeFileAtomic(target string, mode os.FileMode, r io.Reader) (err error) {
 	if err = f.Sync(); err != nil {
 		return errors.Wrap(err, "could not fsync extract target")
 	}
-	if err = f.Close(); err != nil {
+	err = f.Close()
+	f = nil
+	if err != nil {
 		return errors.Wrap(err, "could not close extract target")
 	}
 	return errors.Wrap(os.Rename(partPath, target), "could not move extracted file into place")
@@ -242,13 +256,13 @@ func extractArchive(archivePath string) error {
 	if err != nil {
 		return errors.Wrap(err, "could not open archive")
 	}
-	defer file.Close()
+	defer closeDownloadResource(file)
 
 	reader, err := gzip.NewReader(file)
 	if err != nil {
 		return errors.Wrap(err, "could not parse archive gzip")
 	}
-	defer reader.Close()
+	defer closeDownloadResource(reader)
 
 	base := params.GetBaseOpPath()
 	tr := tar.NewReader(reader)

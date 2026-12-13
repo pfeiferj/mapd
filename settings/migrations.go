@@ -39,7 +39,6 @@ func Migrate(version uint64, jsonString []byte) MapdSettings {
 	if version == 1 {
 		v1Settings := migratedSettings.(V1Settings)
 		migratedSettings = v2(v1Settings)
-		version = 2
 	}
 
 	return migratedSettings.(MapdSettings)

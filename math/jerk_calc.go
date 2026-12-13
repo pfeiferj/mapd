@@ -74,7 +74,6 @@ func CalculateJerkLimitedDistance(v0, a0, vTarget, aMax, jMax float32) (float32,
 		profile.V1 = v0
 		profile.D1 = 0
 		profile.A1 = a0
-		jTarget = 0 // No jerk needed
 	} else {
 		// Time to reach target acceleration
 		profile.T1 = float32(Abs(aDiff / jTarget))

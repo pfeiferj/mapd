@@ -42,9 +42,7 @@ func Exists(path string) (bool, error) {
 }
 
 func ParamPath(name string) string {
-	var basePath string
-	basePath = ParamsPath
-	return filepath.Join(basePath, name)
+	return filepath.Join(ParamsPath, name)
 }
 
 func GetParam(path string) ([]byte, error) {
@@ -57,13 +55,12 @@ func PutParam(path string, data []byte) error {
 	if err != nil {
 		return errors.Wrap(err, "could not create temp param file")
 	}
+	tmpName := file.Name()
 	defer func() {
-		if file != nil {
-			file.Close()
+		if tmpName != "" {
+			cleanupTempParam(file, tmpName)
 		}
 	}()
-	tmpName := file.Name()
-	defer os.Remove(tmpName)
 
 	_, err = file.Write(data)
 	if err != nil {
@@ -91,7 +88,19 @@ func PutParam(path string, data []byte) error {
 		return errors.Wrap(err, "could not move temp param file to persistent location")
 	}
 
+	tmpName = ""
 	return syncDirectory(dir)
+}
+
+func cleanupTempParam(file *os.File, path string) {
+	if file != nil {
+		if err := file.Close(); err != nil {
+			slog.Warn("Failed to close temp param file", "error", err)
+		}
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		slog.Warn("Failed to remove temp param file", "error", err)
+	}
 }
 
 func RemoveParam(path string) error {
@@ -102,7 +111,9 @@ func RemoveParam(path string) error {
 	}
 	defer unlock()
 
-	os.Remove(path)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return errors.Wrap(err, "could not remove param file")
+	}
 
 	return syncDirectory(dir)
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"pfeifer.dev/mapd/cereal"
 	"pfeifer.dev/mapd/cereal/car"
 	"pfeifer.dev/mapd/cereal/custom"
@@ -71,28 +73,34 @@ func (s *State) Send() error {
 	output.SetWayId(id)
 	output.SetIsForward(s.CurrentWay.OnWay.IsForward)
 
-	name := s.CurrentWay.Way.WayName()
-	output.SetWayName(name)
-
-	ref := s.CurrentWay.Way.WayRef()
-	output.SetWayRef(ref)
-
-	output.SetRoadName(s.CurrentWay.Way.Name())
+	if err := output.SetWayName(s.CurrentWay.Way.WayName()); err != nil {
+		return fmt.Errorf("set way name: %w", err)
+	}
+	if err := output.SetWayRef(s.CurrentWay.Way.WayRef()); err != nil {
+		return fmt.Errorf("set way ref: %w", err)
+	}
+	if err := output.SetRoadName(s.CurrentWay.Way.Name()); err != nil {
+		return fmt.Errorf("set road name: %w", err)
+	}
 
 	maxSpeed := s.CurrentWay.EffectiveMaxSpeed()
 	output.SetSpeedLimit(float32(maxSpeed))
 
-	output.SetConditionalSpeedLimit(s.CurrentWay.ConditionalMaxSpeedRaw())
+	if err := output.SetConditionalSpeedLimit(s.CurrentWay.ConditionalMaxSpeedRaw()); err != nil {
+		return fmt.Errorf("set conditional speed limit: %w", err)
+	}
 
 	output.SetSpeedLimitSuggestedSpeed(s.SpeedLimit.Suggestion.Value)
 
 	output.SetNextSpeedLimit(s.SpeedLimit.NextLimit.Value)
 	output.SetNextSpeedLimitDistance(s.SpeedLimit.NextLimit.Distance)
 
-	hazard := s.CurrentWay.Way.Hazard()
-	output.SetHazard(hazard)
-
-	output.SetNextHazard(s.NextHazard.Value)
+	if err := output.SetHazard(s.CurrentWay.Way.Hazard()); err != nil {
+		return fmt.Errorf("set hazard: %w", err)
+	}
+	if err := output.SetNextHazard(s.NextHazard.Value); err != nil {
+		return fmt.Errorf("set next hazard: %w", err)
+	}
 	output.SetNextHazardDistance(s.NextHazard.Distance)
 
 	advisorySpeed := s.CurrentWay.Way.AdvisorySpeed()

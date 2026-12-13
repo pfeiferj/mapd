@@ -23,7 +23,7 @@ or outputs.
   generated `.capnp.go` file.**
 - `make format` — run `gofumpt -l -w .`.
 - `make deps` — install all toolchain deps (go, capnp compiler + go-capnp
-  checkout, gofumpt, docker).
+  checkout, gofumpt, golangci-lint, docker).
 - `make docker` / `make dockerx86` — build the arm64/amd64 docker image used
   to cross-compile the release binary (mapd targets comma's arm64 device).
 - `make release` — build via docker and copy the arm64 binary into `build/`.
@@ -31,7 +31,10 @@ or outputs.
   `make build` for other branches/pushes.
 - `go test ./...` — run tests (currently under `maps/`).
 - `go test ./maps/ -run TestName` — run a single test.
-- `go vet ./...` — static checks (no separate lint config in the repo).
+- `go vet ./...` — static checks.
+- `make lint-deps` — install the pinned golangci-lint version.
+- `make lint` — check all packages using `.golangci.yml`. CI checks only
+  changed lines on pull requests.
 
 Binary usage once built: `./mapd` runs the service loop; `./mapd generate`
 (alias `g`) builds offline map tiles from a `.osm.pbf` file; `./mapd

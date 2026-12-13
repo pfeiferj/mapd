@@ -35,7 +35,7 @@ func TestDetectMaxReaders(t *testing.T) {
 	if got := detectMaxReaders(path); got != defaultMaxReaders {
 		t.Fatalf("missing header: got %d, want %d", got, defaultMaxReaders)
 	}
-	if err := os.WriteFile(path, []byte("#define NUM_READERS 31\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("#define NUM_READERS 31\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := detectMaxReaders(path); got != 31 {

@@ -151,7 +151,7 @@ func (w *Way) IsForwardFrom(matchNode m.Position) bool {
 		return true
 	}
 
-	lastNode := w.Nodes.At(w.Nodes.Len()-1)
+	lastNode := w.Nodes.At(w.Nodes.Len() - 1)
 	if lastNode.Equals(matchNode) {
 		// A closed one-way can be entered at its repeated endpoint in stored order.
 		return w.OneWay() && matchNode.Equals(w.Nodes.At(0))
@@ -425,7 +425,7 @@ func (w *Way) DistanceFrom(pos m.Position) (DistanceResult, error) {
 	minLinePosition := m.LinePosition{}
 	for i := 0; i < w.Nodes.Len()-1; i++ {
 		nodeStart := w.Nodes.At(i)
-		nodeEnd := w.Nodes.At(i+1)
+		nodeEnd := w.Nodes.At(i + 1)
 		line := m.Line{Start: nodeStart, End: nodeEnd}
 		linePosition := line.NearestPosition(pos)
 		distance := pos.DistanceTo(linePosition.Pos)
@@ -827,7 +827,7 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 			nameUpper := strings.ToUpper(name)
 			if !strings.Contains(nameUpper, "SERVICE") &&
 				!strings.Contains(nameUpper, "ACCESS") &&
-				!(strings.Contains(nameUpper, "RAMP") && mWay.Lanes() < 2) {
+				(!strings.Contains(nameUpper, "RAMP") || mWay.Lanes() >= 2) {
 				filteredWays = append(filteredWays, mWay)
 			}
 		}
@@ -972,9 +972,10 @@ func selectBestCandidate(candidates []Way, context RoadContext) Way {
 		lanes := way.Lanes()
 		if lanes > 0 {
 			laneWeight := 2.0
-			if context == CONTEXT_FREEWAY {
+			switch context {
+			case CONTEXT_FREEWAY:
 				laneWeight = 4.0
-			} else if context == CONTEXT_CITY {
+			case CONTEXT_CITY:
 				laneWeight = 1.0
 			}
 			score += float64(lanes) * laneWeight

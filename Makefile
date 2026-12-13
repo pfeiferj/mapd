@@ -14,7 +14,14 @@ release: docker
 format:
 	gofumpt -l -w .
 
-deps: go-deps capnp-deps format-deps docker-deps
+.PHONY: lint lint-deps
+lint:
+	golangci-lint run ./...
+
+lint-deps:
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+deps: go-deps capnp-deps format-deps lint-deps docker-deps
 
 docker-deps:
 	./scripts/install-docker.sh

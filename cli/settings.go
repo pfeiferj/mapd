@@ -62,7 +62,7 @@ var settingsList = []list.Item{
 			settingsItem{title: "highest", value: func() string { return "" }},
 			settingsItem{title: "lowest", value: func() string { return "" }},
 		},
-		value: func() string { return fmt.Sprintf("%s", ms.Settings.SpeedLimitSettings.SpeedLimitPriority) },
+		value: func() string { return ms.Settings.SpeedLimitSettings.SpeedLimitPriority },
 	},
 	settingsItem{
 		title:       "Speed Limit Offset",
@@ -214,7 +214,7 @@ var settingsList = []list.Item{
 			settingsItem{title: "info", value: func() string { return "" }},
 			settingsItem{title: "debug", value: func() string { return "" }},
 		},
-		value: func() string { return fmt.Sprintf("%s", ms.Settings.LogSettings.LogLevel) },
+		value: func() string { return ms.Settings.LogSettings.LogLevel },
 	},
 	settingsItem{
 		title:       "Use JSON Logger",
