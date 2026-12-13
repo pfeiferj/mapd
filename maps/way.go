@@ -14,6 +14,8 @@ import (
 	u "pfeifer.dev/mapd/utils"
 )
 
+const motorwayTag = "motorway"
+
 type RoadContext int
 
 const (
@@ -24,7 +26,7 @@ const (
 
 // Highway hierarchy ranking
 var HIGHWAY_RANK = map[string]int{
-	"motorway":       0,
+	motorwayTag:      0,
 	"motorway_link":  1,
 	"trunk":          10,
 	"trunk_link":     11,
@@ -41,7 +43,7 @@ var HIGHWAY_RANK = map[string]int{
 
 // OSM highway tag value -> class stored in the offline data
 var HIGHWAY_TAG_TO_CLASS = map[string]offline.HighwayClass{
-	"motorway":       offline.HighwayClass_motorway,
+	motorwayTag:      offline.HighwayClass_motorway,
 	"motorway_link":  offline.HighwayClass_motorwayLink,
 	"trunk":          offline.HighwayClass_trunk,
 	"trunk_link":     offline.HighwayClass_trunkLink,
@@ -676,7 +678,7 @@ func (w *Way) _rank() int {
 	// Infer highway type from characteristics
 	if w.IsFreeway() {
 		if lanes >= 6 {
-			return HIGHWAY_RANK["motorway"]
+			return HIGHWAY_RANK[motorwayTag]
 		}
 		return HIGHWAY_RANK["trunk"]
 	}

@@ -25,8 +25,7 @@ func (m outputModel) Update(msg tea.Msg, mm *uiModel) (outputModel, tea.Cmd) {
 	m.extendedValid = mm.extendedDataValid
 	m.extendedOutput = mm.extendedData
 
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	if msg, ok := msg.(tea.WindowSizeMsg); ok {
 		h, v := docStyle.GetFrameSize()
 		m.width = msg.Width - h
 		m.height = msg.Height - v

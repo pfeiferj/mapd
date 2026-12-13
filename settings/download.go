@@ -354,11 +354,7 @@ func Download(paths string, progressChan chan DownloadProgress, cancelChan chan 
 		location := locations[i]
 		d.progress.LocationDetails[p].DownloadedFiles = 0
 		slog.Info("downloading nation", "nation", location.FullName)
-		err, canceled := d.downloadLocation(location, p)
-		if err != nil {
-			slog.Warn("failed to download nation", "error", err, "nation", location.FullName)
-		}
-		if canceled {
+		if d.downloadLocation(location, p) {
 			d.progress.Canceled = true
 			break
 		}
@@ -401,7 +397,48 @@ func adjustedBounds(bounds Bounds) (int, int, int, int) {
 	return minLat, minLon, maxLat, maxLon
 }
 
-func (d *download) downloadLocation(location LocationData, locationName string) (err error, cancel bool) {
+func downloadTile(filename string) bool {
+	url := fmt.Sprintf("https://map-data.pfeifer.dev/%s", filename)
+	outputName := filepath.Join(params.GetBaseOpPath(), "tmp", filename)
+	err := os.MkdirAll(filepath.Dir(outputName), 0o775)
+	if err != nil {
+		slog.Error("failed to create offline maps output directory", "error", err)
+	}
+	err = DownloadFile(url, outputName)
+	if err != nil {
+		slog.Warn("failed to download file, continuing to next", "error", err, "url", url, "file", outputName)
+		return false
+	}
+
+	// VALIDATE BEFORE EXTRACTING. The archive is read end-to-end (which is what actually
+	// verifies gzip's CRC/length trailer) before a single live tile is touched. A truncated
+	// or corrupt download is discarded here instead of being half-written over good map
+	// data -- the failure that left this device unable to read its own tiles.
+	if err = ValidateArchive(outputName); err != nil {
+		slog.Warn("downloaded archive failed validation, discarding", "error", err, "url", url, "file", outputName)
+		if rmErr := os.Remove(outputName); rmErr != nil {
+			slog.Warn("could not delete invalid archive", "error", rmErr, "file", outputName)
+		}
+		return false
+	}
+
+	if err = extractArchive(outputName); err != nil {
+		// Do NOT count this tile as downloaded -- it isn't.
+		slog.Warn("failed to extract archive", "error", err, "file", outputName)
+		if rmErr := os.Remove(outputName); rmErr != nil {
+			slog.Warn("could not delete archive", "error", rmErr, "file", outputName)
+		}
+		return false
+	}
+
+	if err = os.Remove(outputName); err != nil {
+		slog.Warn("could not delete downloaded gzip file", "error", err)
+	}
+
+	return true
+}
+
+func (d *download) downloadLocation(location LocationData, locationName string) (canceled bool) {
 	bounds := location.BoundingBox
 	slog.Info("Downloading Bounds", "min_lat", bounds.MinLat, "min_lon", bounds.MinLon, "max_lat", bounds.MaxLat, "max_lon", bounds.MaxLon)
 
@@ -412,60 +449,26 @@ func (d *download) downloadLocation(location LocationData, locationName string) 
 			select { // cancel if sent message
 			case cancel := <-d.cancelChan:
 				if cancel {
-					return nil, true
+					return true
 				}
 			default:
 			}
 
 			filename := fmt.Sprintf("offline/%d/%d.tar.gz", i, j)
-			url := fmt.Sprintf("https://map-data.pfeifer.dev/%s", filename)
-			outputName := filepath.Join(params.GetBaseOpPath(), "tmp", filename)
-			err := os.MkdirAll(filepath.Dir(outputName), 0o775)
-			if err != nil {
-				slog.Error("failed to create offline maps output directory", "error", err)
-			}
-			err = DownloadFile(url, outputName)
-			if err != nil {
-				slog.Warn("failed to download file, continuing to next", "error", err, "url", url, "file", outputName)
+			if !downloadTile(filename) {
 				continue
 			}
-
-			// VALIDATE BEFORE EXTRACTING. The archive is read end-to-end (which is what actually
-			// verifies gzip's CRC/length trailer) before a single live tile is touched. A truncated
-			// or corrupt download is discarded here instead of being half-written over good map
-			// data -- the failure that left this device unable to read its own tiles.
-			if err = ValidateArchive(outputName); err != nil {
-				slog.Warn("downloaded archive failed validation, discarding", "error", err, "url", url, "file", outputName)
-				if rmErr := os.Remove(outputName); rmErr != nil {
-					slog.Warn("could not delete invalid archive", "error", rmErr, "file", outputName)
-				}
-				continue
-			}
-
-			if err = extractArchive(outputName); err != nil {
-				// Do NOT count this tile as downloaded -- it isn't.
-				slog.Warn("failed to extract archive", "error", err, "file", outputName)
-				if rmErr := os.Remove(outputName); rmErr != nil {
-					slog.Warn("could not delete archive", "error", rmErr, "file", outputName)
-				}
-				continue
-			}
-
-			if err = os.Remove(outputName); err != nil {
-				slog.Warn("could not delete downloaded gzip file", "error", err)
-			}
-
 			d.progress.DownloadedFiles++
 			d.progress.LocationDetails[locationName].DownloadedFiles++
 		}
 	}
-	err = os.RemoveAll(filepath.Join(params.GetBaseOpPath(), "tmp"))
+	err := os.RemoveAll(filepath.Join(params.GetBaseOpPath(), "tmp"))
 	if err != nil {
 		slog.Warn("could not remove temporary download directory", "error", err)
 	}
 
 	slog.Info("Finished Downloading Bounds", "min_lat", bounds.MinLat, "min_lon", bounds.MinLon, "max_lat", bounds.MaxLat, "max_lon", bounds.MaxLon)
-	return nil, false
+	return false
 }
 
 // Each row is [latitude, first longitude, exclusive last longitude] on the archive grid.

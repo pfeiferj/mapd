@@ -13,6 +13,8 @@ import (
 	"testing"
 )
 
+const testTilePath = "offline/46/-124/data"
+
 // buildArchive returns a gzip+tar archive containing the given name->content entries.
 func buildArchive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
@@ -54,7 +56,7 @@ func writeTemp(t *testing.T, dir, name string, data []byte) string {
 
 func TestValidateAcceptsIntactArchive(t *testing.T) {
 	dir := t.TempDir()
-	p := writeTemp(t, dir, "good.tar.gz", buildArchive(t, map[string]string{"offline/46/-124/data": "hello"}))
+	p := writeTemp(t, dir, "good.tar.gz", buildArchive(t, map[string]string{testTilePath: "hello"}))
 	if err := ValidateArchive(p); err != nil {
 		t.Fatalf("intact archive rejected: %v", err)
 	}
@@ -64,7 +66,7 @@ func TestValidateAcceptsIntactArchive(t *testing.T) {
 // reveals itself as short when the stream is read to its CRC/length trailer.
 func TestValidateRejectsTruncatedArchive(t *testing.T) {
 	dir := t.TempDir()
-	full := buildArchive(t, map[string]string{"offline/46/-124/data": strings.Repeat("x", 40000)})
+	full := buildArchive(t, map[string]string{testTilePath: strings.Repeat("x", 40000)})
 	// 99% matters most: it is only a couple of bytes short, which is what a connection dying at the
 	// very end looks like. That case slipped through until ValidateArchive drained the gzip trailer.
 	for _, frac := range []int{10, 50, 90, 99} {
@@ -293,7 +295,7 @@ func TestSafeJoinRejectsEscapingEntries(t *testing.T) {
 
 func TestSafeJoinAllowsNormalEntries(t *testing.T) {
 	base := "/data/media/0/osm"
-	for _, name := range []string{"offline/46/-124/data", "offline/44/-122/bounds", "/etc/shadow"} {
+	for _, name := range []string{testTilePath, "offline/44/-122/bounds", "/etc/shadow"} {
 		got, err := safeJoin(base, name)
 		if err != nil {
 			t.Fatalf("legitimate entry %q rejected: %v", name, err)

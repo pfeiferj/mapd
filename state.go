@@ -32,8 +32,8 @@ type State struct {
 func (s *State) Init() {
 	s.Car.Init()
 	s.VisionCurveMA.Init(20)
-	s.NextHazard = NewUpcoming(10, "", checkWayForHazardChange)
-	s.NextAdvisorySpeed = NewUpcoming(10, 0, checkWayForAdvisorySpeedChange)
+	s.NextHazard = NewUpcoming("", checkWayForHazardChange)
+	s.NextAdvisorySpeed = NewUpcoming(0, checkWayForAdvisorySpeedChange)
 	s.SpeedLimit.Init()
 }
 
