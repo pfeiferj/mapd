@@ -8,47 +8,40 @@ import (
 
 func TestMsgqQueueSizeSettings(t *testing.T) {
 	var s MapdSettings
-	if err := json.Unmarshal(defaultsJson, &s); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := s.EffectiveMsgqQueueSize(); err != nil || size != 0 {
-		t.Fatalf("default: size=%d, err=%v", size, err)
-	}
+	unmarshalSettings(t, defaultsJson, &s)
+	assertQueueSize(t, &s, 0, "default")
 	s.MsgqQueueSize = 31
-	if err := json.Unmarshal(recommendedJson, &s); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := s.EffectiveMsgqQueueSize(); err != nil || size != 0 {
-		t.Fatalf("recommended: size=%d, err=%v", size, err)
-	}
-	if err := json.Unmarshal([]byte(`{"settings_version":2}`), &s); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := s.EffectiveMsgqQueueSize(); err != nil || size != 0 {
-		t.Fatalf("older settings without key: size=%d, err=%v", size, err)
-	}
-	if err := json.Unmarshal([]byte(`{"msgq_queue_size":31}`), &s); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := s.EffectiveMsgqQueueSize(); err != nil || size != 31 {
-		t.Fatalf("saved setting: size=%d, err=%v", size, err)
-	}
+	unmarshalSettings(t, recommendedJson, &s)
+	assertQueueSize(t, &s, 0, "recommended")
+	unmarshalSettings(t, []byte(`{"settings_version":2}`), &s)
+	assertQueueSize(t, &s, 0, "older settings without key")
+	unmarshalSettings(t, []byte(`{"msgq_queue_size":31}`), &s)
+	assertQueueSize(t, &s, 31, "saved setting")
 	if err := s.SetMsgqQueueSizeOverride(0); err != nil {
 		t.Fatal(err)
 	}
-	// A subsequent settings load must not overwrite the process-local override.
-	if err := json.Unmarshal([]byte(`{"msgq_queue_size":63}`), &s); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := s.EffectiveMsgqQueueSize(); err != nil || size != 0 {
-		t.Fatalf("explicit auto override: size=%d, err=%v", size, err)
-	}
+	unmarshalSettings(t, []byte(`{"msgq_queue_size":63}`), &s)
+	assertQueueSize(t, &s, 0, "explicit auto override")
 	data, err := json.Marshal(&s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), `"msgq_queue_size":63`) {
 		t.Fatalf("override changed persisted setting: %s", data)
+	}
+}
+
+func unmarshalSettings(t *testing.T, data []byte, settings *MapdSettings) {
+	t.Helper()
+	if err := json.Unmarshal(data, settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertQueueSize(t *testing.T, settings *MapdSettings, want int64, label string) {
+	t.Helper()
+	if size, err := settings.EffectiveMsgqQueueSize(); err != nil || size != want {
+		t.Fatalf("%s: size=%d, err=%v", label, size, err)
 	}
 }
 

@@ -39,35 +39,26 @@ func (m outputModel) View() string {
 		return ""
 	}
 	path, _ := m.extendedOutput.Path()
-	minLat := 180.0
-	minLon := 180.0
-	maxLat := -180.0
-	maxLon := -180.0
-	for i := range path.Len() {
-		point := path.At(i)
-		if point.Latitude() < minLat {
-			minLat = point.Latitude()
-		}
-		if point.Longitude() < minLon {
-			minLon = point.Longitude()
-		}
-		if point.Latitude() > maxLat {
-			maxLat = point.Latitude()
-		}
-		if point.Longitude() > maxLon {
-			maxLon = point.Longitude()
-		}
-	}
-	latRange := maxLat - minLat
-	lonRange := maxLon - minLon
-	gHeight := m.height - 15
-	gWidth := m.width
+	grid := m.renderGrid(path)
+	roadname, _ := m.output.RoadName()
+	return docStyle.Render(fmt.Sprintf(
+		"name: %s\nsuggested speed: %f\nspeed limit: %f\nspeed limit suggested speed: %f\nnext speed limit: %f\nnext speed limit distance: %f\nvision curve speed: %f\nmap curve speed: %f\ndistance from center: %f\nlanes: %d\nhighway class: %s\nselection type: %s\nloop rate average: %f\nloop rate min: %f\n\n%s",
+		roadname, m.output.SuggestedSpeed(), m.output.SpeedLimit(), m.output.SpeedLimitSuggestedSpeed(),
+		m.output.NextSpeedLimit(), m.output.NextSpeedLimitDistance(), m.output.VisionCurveSpeed(),
+		m.output.MapCurveSpeed(), m.output.DistanceFromWayCenter(), m.output.Lanes(),
+		m.output.HighwayClass().String(), m.output.WaySelectionType().String(),
+		m.extendedOutput.LoopRateAverage(), m.extendedOutput.LoopRateMin(), string(grid)) + "\n")
+}
+
+func (m outputModel) renderGrid(path custom.MapdPathPoint_List) []byte {
+	minLat, minLon, maxLat, maxLon := pathBounds(path)
+	latRange, lonRange := maxLat-minLat, maxLon-minLon
+	gHeight, gWidth := m.height-15, m.width
 	if gHeight < gWidth/2 {
 		gWidth = gHeight * 2
 	} else {
 		gHeight = gWidth / 2
 	}
-
 	grid := make([]byte, gWidth*gHeight+gHeight+1)
 	for i := range grid {
 		if i%(gWidth+1) == 0 && i != 0 {
@@ -76,62 +67,47 @@ func (m outputModel) View() string {
 			grid[i] = ' '
 		}
 	}
-	if latRange != 0 && lonRange != 0 {
-		aspect := latRange / lonRange
-		if lonRange > latRange {
-			aspect = lonRange / latRange
-		}
-		for i := range path.Len() {
-			point := path.At(i)
-			y := (point.Latitude() - minLat) / latRange
-			x := (lonRange - (point.Longitude() - minLon)) / lonRange
-			if latRange > lonRange {
-				x /= aspect
-			} else {
-				y /= aspect
-			}
-			idx := int(math.Floor(x*float64(gWidth)) + (math.Floor(y*float64(gHeight-1)) * (float64(gWidth) + 1)))
-			if idx%(gWidth+1) == 0 {
-				idx += 1
-			}
-			grid[idx] = '#'
-		}
-		position, err := m.extendedOutput.Position()
-		if err == nil {
-			y := (position.Latitude() - minLat) / latRange
-			x := (lonRange - (position.Longitude() - minLon)) / lonRange
-			if latRange > lonRange {
-				x /= aspect
-			} else {
-				y /= aspect
-			}
-			idx := int(math.Floor(x*float64(gWidth)) + (math.Floor(y*float64(gHeight-1)) * (float64(gWidth) + 1)))
-			if idx%(gWidth+1) == 0 {
-				idx += 1
-			}
-			if idx < len(grid) {
-				grid[idx] = 'X'
-			}
-		}
+	if latRange == 0 || lonRange == 0 {
+		return grid
 	}
+	aspect := lonRange / latRange
+	if latRange > lonRange {
+		aspect = latRange / lonRange
+	}
+	for i := range path.Len() {
+		m.plotPoint(grid, path.At(i).Latitude(), path.At(i).Longitude(), minLat, minLon, latRange, lonRange, aspect, gWidth, gHeight, '#')
+	}
+	if position, err := m.extendedOutput.Position(); err == nil {
+		m.plotPoint(grid, position.Latitude(), position.Longitude(), minLat, minLon, latRange, lonRange, aspect, gWidth, gHeight, 'X')
+	}
+	return grid
+}
 
-	roadname, _ := m.output.RoadName()
-	return docStyle.Render(fmt.Sprintf(
-		"name: %s\nsuggested speed: %f\nspeed limit: %f\nspeed limit suggested speed: %f\nnext speed limit: %f\nnext speed limit distance: %f\nvision curve speed: %f\nmap curve speed: %f\ndistance from center: %f\nlanes: %d\nhighway class: %s\nselection type: %s\nloop rate average: %f\nloop rate min: %f\n\n%s",
-		roadname,
-		m.output.SuggestedSpeed(),
-		m.output.SpeedLimit(),
-		m.output.SpeedLimitSuggestedSpeed(),
-		m.output.NextSpeedLimit(),
-		m.output.NextSpeedLimitDistance(),
-		m.output.VisionCurveSpeed(),
-		m.output.MapCurveSpeed(),
-		m.output.DistanceFromWayCenter(),
-		m.output.Lanes(),
-		m.output.HighwayClass().String(),
-		m.output.WaySelectionType().String(),
-		m.extendedOutput.LoopRateAverage(),
-		m.extendedOutput.LoopRateMin(),
-		string(grid),
-	) + "\n")
+func pathBounds(path custom.MapdPathPoint_List) (float64, float64, float64, float64) {
+	minLat, minLon, maxLat, maxLon := 180.0, 180.0, -180.0, -180.0
+	for i := range path.Len() {
+		p := path.At(i)
+		minLat = min(minLat, p.Latitude())
+		minLon = min(minLon, p.Longitude())
+		maxLat = max(maxLat, p.Latitude())
+		maxLon = max(maxLon, p.Longitude())
+	}
+	return minLat, minLon, maxLat, maxLon
+}
+
+func (m outputModel) plotPoint(grid []byte, latitude, longitude, minLat, minLon, latRange, lonRange, aspect float64, width, height int, marker byte) {
+	y := (latitude - minLat) / latRange
+	x := (lonRange - (longitude - minLon)) / lonRange
+	if latRange > lonRange {
+		x /= aspect
+	} else {
+		y /= aspect
+	}
+	idx := int(math.Floor(x*float64(width)) + math.Floor(y*float64(height-1))*(float64(width)+1))
+	if idx%(width+1) == 0 {
+		idx++
+	}
+	if idx >= 0 && idx < len(grid) {
+		grid[idx] = marker
+	}
 }

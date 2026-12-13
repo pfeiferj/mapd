@@ -119,31 +119,36 @@ func parseConditionalRule(part string) (ConditionalSpeedRule, bool) {
 func parseDays(token string) (uint8, bool) {
 	days := uint8(0)
 	for _, group := range strings.Split(token, ",") {
-		bounds := strings.Split(group, "-")
-		switch len(bounds) {
-		case 1:
-			bit, ok := DAY_BITS[bounds[0]]
-			if !ok {
-				return 0, false
-			}
-			days |= 1 << bit
-		case 2:
-			start, okStart := DAY_BITS[bounds[0]]
-			end, okEnd := DAY_BITS[bounds[1]]
-			if !okStart || !okEnd {
-				return 0, false
-			}
-			for d := start; ; d = (d + 1) % 7 {
-				days |= 1 << d
-				if d == end {
-					break
-				}
-			}
-		default:
+		groupDays, ok := parseDayGroup(group)
+		if !ok {
 			return 0, false
 		}
+		days |= groupDays
 	}
 	return days, days != 0
+}
+
+func parseDayGroup(group string) (uint8, bool) {
+	bounds := strings.Split(group, "-")
+	if len(bounds) == 1 {
+		bit, ok := DAY_BITS[bounds[0]]
+		return 1 << bit, ok
+	}
+	if len(bounds) != 2 {
+		return 0, false
+	}
+	start, okStart := DAY_BITS[bounds[0]]
+	end, okEnd := DAY_BITS[bounds[1]]
+	if !okStart || !okEnd {
+		return 0, false
+	}
+	days := uint8(0)
+	for d := start; ; d = (d + 1) % 7 {
+		days |= 1 << d
+		if d == end {
+			return days, true
+		}
+	}
 }
 
 func parseTimes(token string) ([]TimeRange, bool) {
@@ -177,26 +182,30 @@ func parseMinutes(s string) (int, bool) {
 }
 
 func (r ConditionalSpeedRule) appliesAt(t time.Time) bool {
-	day := (int(t.Weekday()) + 6) % 7 // time.Weekday has Sunday=0, our bit 0 is Monday
+	day := (int(t.Weekday()) + 6) % 7 // Sunday is 0 in Go; Monday is bit 0 here.
 	minutes := t.Hour()*60 + t.Minute()
 	if len(r.Times) == 0 {
 		return r.Days&(1<<day) != 0
 	}
+	return r.appliesAtTime(day, minutes)
+}
+
+func (r ConditionalSpeedRule) appliesAtTime(day, minutes int) bool {
 	yesterday := (day + 6) % 7
 	for _, tr := range r.Times {
-		if tr.End > tr.Start {
-			if r.Days&(1<<day) != 0 && minutes >= tr.Start && minutes < tr.End {
-				return true
-			}
-		} else {
-			// wraps past midnight: the range belongs to the day it starts on
-			if r.Days&(1<<day) != 0 && minutes >= tr.Start {
-				return true
-			}
-			if r.Days&(1<<yesterday) != 0 && minutes < tr.End {
-				return true
-			}
+		if r.appliesAtRange(tr, day, yesterday, minutes) {
+			return true
 		}
 	}
 	return false
+}
+
+func (r ConditionalSpeedRule) appliesAtRange(tr TimeRange, day, yesterday, minutes int) bool {
+	today := r.Days&(1<<day) != 0
+	if tr.End > tr.Start {
+		return today && minutes >= tr.Start && minutes < tr.End
+	}
+	// Overnight intervals belong to the day they start on.
+	return (today && minutes >= tr.Start) ||
+		r.Days&(1<<yesterday) != 0 && minutes < tr.End
 }

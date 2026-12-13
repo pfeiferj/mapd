@@ -6,6 +6,8 @@ import (
 
 	"github.com/pkg/errors"
 	"pfeifer.dev/mapd/cereal"
+	"pfeifer.dev/mapd/cereal/custom"
+	"pfeifer.dev/mapd/cereal/log"
 	"pfeifer.dev/mapd/cli"
 	"pfeifer.dev/mapd/maps"
 	m "pfeifer.dev/mapd/math"
@@ -16,15 +18,7 @@ import (
 const mapLoadRetryDelay = time.Second
 
 func main() {
-	ms.Settings.Default()                // set defaults so settings not already in param are defaulted
-	settingsLoaded := ms.Settings.Load() // try loading settings before cli
-
-	cli.Handle()
-
-	if !settingsLoaded {
-		ms.Settings.LoadWithRetries(5)
-	}
-
+	loadSettings()
 	state := State{}
 	state.Init()
 	var lastMapLoadAttempt time.Time
@@ -70,33 +64,9 @@ func main() {
 		extendedState.LoopRate.Add(now.Sub(lastLoopTime))
 		lastLoopTime = now
 
-		// Publish() only queues the latest state; the publisher's own
-		// auto-publish loop owns the actual on-wire send rate, resending
-		// the last message with a fresh timestamp if this loop stalls.
-		err := state.Send()
-		if err != nil {
-			slog.Error("Failed to send update", "error", err)
-		}
-		err = extendedState.Send() // rebuilt at most once per second; publisher handles the send cadence
-		if err != nil {
-			slog.Error("Failed to send extended update", "error", err)
-		}
+		publishUpdates(&state, &extendedState)
 
-		// handle settings inputs from openpilot/cli
-		input, inputSuccess := sub.Read()
-		if inputSuccess {
-			ms.Settings.Handle(input)
-		}
-		cliInput, cliSuccess := cli.Read()
-		if cliSuccess {
-			ms.Settings.Handle(cliInput)
-		}
-
-		progress, success := ms.Settings.GetDownloadProgress()
-		if success {
-			extendedState.DownloadProgress = progress
-		}
-
+		extendedState.readSettings(&sub, &cli)
 		carData, carStateSuccess := car.Read()
 		if carStateSuccess {
 			state.UpdateCarState(carData)
@@ -115,37 +85,84 @@ func main() {
 
 		location, gpsSuccess := gps.Read()
 		if gpsSuccess {
-			state.DistanceSinceLastPosition = 0
-			state.Position = m.PosFromLocation(location)
-			pos := m.PosFromLocation(location)
-			box := state.Data.Box()
-			mapLoadTime := time.Now()
-			if !box.PosInside(pos) || (!state.Data.Loaded && mapLoadTime.Sub(lastMapLoadAttempt) >= mapLoadRetryDelay) {
-				state.Data, err = maps.FindWaysAroundPosition(pos)
-				lastMapLoadAttempt = mapLoadTime
-				if err != nil {
-					slog.Debug("", "error", errors.Wrap(err, "Could not find ways around location"))
-					continue
-				}
-			}
-
-			state.CurrentWay, err = GetCurrentWay(state.CurrentWay, state.NextWays, &state.Data, location)
-			if err != nil {
-				slog.Debug("could not get current way", "error", err)
-			}
-
-			state.NextWays, err = NextWays(location, state.CurrentWay, &state.Data, state.CurrentWay.OnWay.IsForward)
-			if err != nil {
-				slog.Debug("could not get next way", "error", err)
-			}
-
-			state.Curvatures, err = GetStateCurvatures(&state)
-			if err != nil {
-				slog.Debug("could not get curvatures from current state", "error", err)
-			}
-			state.TargetVelocities = GetTargetVelocities(state.Curvatures, state.TargetVelocities)
+			state.updatePosition(location, &lastMapLoadAttempt)
 		}
 
 		// send at beginning of next loop
+	}
+}
+
+func (state *State) updatePosition(location log.GpsLocationData, lastMapLoadAttempt *time.Time) {
+	var err error
+	state.DistanceSinceLastPosition = 0
+	state.Position = m.PosFromLocation(location)
+	pos := state.Position
+	box := state.Data.Box()
+	mapLoadTime := time.Now()
+	if !box.PosInside(pos) || (!state.Data.Loaded && mapLoadTime.Sub(*lastMapLoadAttempt) >= mapLoadRetryDelay) {
+		state.Data, err = maps.FindWaysAroundPosition(pos)
+		*lastMapLoadAttempt = mapLoadTime
+		if err != nil {
+			slog.Debug("", "error", errors.Wrap(err, "Could not find ways around location"))
+			return
+		}
+	}
+
+	state.CurrentWay, err = GetCurrentWay(state.CurrentWay, state.NextWays, &state.Data, location)
+	if err != nil {
+		slog.Debug("could not get current way", "error", err)
+	}
+
+	state.NextWays, err = NextWays(location, state.CurrentWay, &state.Data, state.CurrentWay.OnWay.IsForward)
+	if err != nil {
+		slog.Debug("could not get next way", "error", err)
+	}
+
+	state.Curvatures, err = GetStateCurvatures(state)
+	if err != nil {
+		slog.Debug("could not get curvatures from current state", "error", err)
+	}
+	state.TargetVelocities = GetTargetVelocities(state.Curvatures, state.TargetVelocities)
+}
+
+func publishUpdates(state *State, extendedState *ExtendedState) {
+	// Publish() only queues the latest state; the publisher's own
+	// auto-publish loop owns the actual on-wire send rate, resending
+	// the last message with a fresh timestamp if this loop stalls.
+	err := state.Send()
+	if err != nil {
+		slog.Error("Failed to send update", "error", err)
+	}
+	err = extendedState.Send() // rebuilt at most once per second; publisher handles the send cadence
+	if err != nil {
+		slog.Error("Failed to send extended update", "error", err)
+	}
+}
+
+func loadSettings() {
+	ms.Settings.Default()                // set defaults so settings not already in param are defaulted
+	settingsLoaded := ms.Settings.Load() // try loading settings before cli
+
+	cli.Handle()
+
+	if !settingsLoaded {
+		ms.Settings.LoadWithRetries(5)
+	}
+}
+
+func (extendedState *ExtendedState) readSettings(sub, cli *cereal.Subscriber[custom.MapdIn]) {
+	// handle settings inputs from openpilot/cli
+	input, inputSuccess := sub.Read()
+	if inputSuccess {
+		ms.Settings.Handle(input)
+	}
+	cliInput, cliSuccess := cli.Read()
+	if cliSuccess {
+		ms.Settings.Handle(cliInput)
+	}
+
+	progress, success := ms.Settings.GetDownloadProgress()
+	if success {
+		extendedState.DownloadProgress = progress
 	}
 }

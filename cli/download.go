@@ -65,62 +65,64 @@ func getDownloadModel() downloadModel {
 }
 
 func (m downloadModel) Update(msg tea.Msg, mm *uiModel) (downloadModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		if msg.Type == tea.KeyEnter && m.state == showRootDownloadMenu && m.list.FilterState() != list.Filtering {
-			it := m.list.SelectedItem().(downloadItem)
-			m.path = it.title
-
-			var subKeys []string
-			for k := range m.menu[m.path] {
-				subKeys = append(subKeys, k)
-			}
-			sort.Strings(subKeys)
-
-			items := []list.Item{}
-			for _, k := range subKeys {
-				dItem := downloadItem{title: m.menu[m.path][k].FullName, desc: k}
-				items = append(items, dItem)
-			}
-			m.list.SetItems(items)
-			m.list.ResetSelected()
-
-			m.state = showSubDownloadMenu
-			return m, nil
-		} else if msg.Type == tea.KeyEnter && m.state == showSubDownloadMenu && m.list.FilterState() != list.Filtering {
-			it := m.list.SelectedItem().(downloadItem)
-			m.state = showRootDownloadMenu
-			mm.state = showMenu
-			msg, input := mm.pub.NewMessage(true)
-
-			input.SetType(custom.MapdInputType_download)
-			path := fmt.Sprintf("%s.%s", m.path, it.desc)
-			err := input.SetStr(path)
-			if err != nil {
-				panic(err)
-			}
-
-			err = mm.pub.Send(msg)
-			if err != nil {
-				panic(err)
-			}
-
-			items := []list.Item{}
-			for _, item := range m.rootPaths {
-				items = append(items, item)
-			}
-			m.list.SetItems(items)
-			m.list.ResetSelected()
-			return m, nil
+	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyEnter && m.list.FilterState() != list.Filtering {
+		if m.state == showRootDownloadMenu {
+			return m.openSubmenu()
 		}
-	case tea.WindowSizeMsg:
-		h, v := docStyle.GetFrameSize()
-		m.list.SetSize(msg.Width-h, msg.Height-v)
+		if m.state == showSubDownloadMenu {
+			return m.startDownload(mm)
+		}
 	}
-
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		h, v := docStyle.GetFrameSize()
+		m.list.SetSize(size.Width-h, size.Height-v)
+	}
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 	return m, cmd
+}
+
+func (m downloadModel) openSubmenu() (downloadModel, tea.Cmd) {
+	it := m.list.SelectedItem().(downloadItem)
+	m.path = it.title
+	keys := make([]string, 0, len(m.menu[m.path]))
+	for k := range m.menu[m.path] {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	items := make([]list.Item, 0, len(keys))
+	for _, k := range keys {
+		items = append(items, downloadItem{title: m.menu[m.path][k].FullName, desc: k})
+	}
+	m.list.SetItems(items)
+	m.list.ResetSelected()
+	m.state = showSubDownloadMenu
+	return m, nil
+}
+
+func (m downloadModel) startDownload(mm *uiModel) (downloadModel, tea.Cmd) {
+	it := m.list.SelectedItem().(downloadItem)
+	msg, input := mm.pub.NewMessage(true)
+	input.SetType(custom.MapdInputType_download)
+	if err := input.SetStr(fmt.Sprintf("%s.%s", m.path, it.desc)); err != nil {
+		panic(err)
+	}
+	if err := mm.pub.Send(msg); err != nil {
+		panic(err)
+	}
+	m.state = showRootDownloadMenu
+	mm.state = showMenu
+	m.list.SetItems(downloadItems(m.rootPaths))
+	m.list.ResetSelected()
+	return m, nil
+}
+
+func downloadItems(items []downloadItem) []list.Item {
+	result := make([]list.Item, 0, len(items))
+	for _, item := range items {
+		result = append(result, item)
+	}
+	return result
 }
 
 func (m downloadModel) View() string {

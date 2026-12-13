@@ -131,28 +131,27 @@ func (s *MapdSettings) Default() {
 }
 
 func (s *MapdSettings) Recommended() {
-	if _, err := os.Stat("/data/openpilot/mapd_recommended.json"); err == nil {
-		recommended, err := os.ReadFile("/data/openpilot/mapd_recommended.json")
-		if err != nil {
-			slog.Warn("failed to read custom recommended settings", "error", err)
-		}
-
-		recommended, err = migrateSettings(recommended)
-		if err != nil {
-			slog.Warn("failed to parse custom recommended settings", "error", err)
-			return
-		}
-
-		err = json.Unmarshal(recommended, s)
-		if err != nil {
-			slog.Warn("failed to load custom recommended settings", "error", err)
-			return
-		}
-	} else {
-		err := json.Unmarshal(recommendedJson, s)
-		if err != nil {
+	if _, err := os.Stat("/data/openpilot/mapd_recommended.json"); err != nil {
+		if err := json.Unmarshal(recommendedJson, s); err != nil {
 			slog.Warn("failed to load recommended settings", "error", err)
 		}
+		return
+	}
+	loadRecommendedOverride(s)
+}
+
+func loadRecommendedOverride(settings *MapdSettings) {
+	recommended, err := os.ReadFile("/data/openpilot/mapd_recommended.json")
+	if err != nil {
+		slog.Warn("failed to read custom recommended settings", "error", err)
+	}
+	recommended, err = migrateSettings(recommended)
+	if err != nil {
+		slog.Warn("failed to parse custom recommended settings", "error", err)
+		return
+	}
+	if err := json.Unmarshal(recommended, settings); err != nil {
+		slog.Warn("failed to load custom recommended settings", "error", err)
 	}
 }
 
@@ -274,7 +273,41 @@ func (s *MapdSettings) ExternalSpeedLimit() float32 {
 	return s.externalSpeedLimit
 }
 
+// Handle applies current and deprecated mapd input messages while preserving wire compatibility.
 func (s *MapdSettings) Handle(input custom.MapdIn) {
+	switch input.Type() {
+	case custom.MapdInputType_acceptSpeedLimit:
+		s.AcceptSpeedLimit()
+	case custom.MapdInputType_setJsonPathBool, custom.MapdInputType_setJsonPathFloat, custom.MapdInputType_setJsonPathText:
+		s.setSetting(input)
+	default:
+		if s.handleControl(input) || s.handleDownload(input) {
+			return
+		}
+		s.handleLegacy(input)
+	}
+}
+
+func (s *MapdSettings) handleLegacy(input custom.MapdIn) {
+	if s.handleLegacyPersonality(input) {
+		return
+	}
+	if s.handleLegacyControls(input) {
+		return
+	}
+	if s.handleLegacyLimits(input) {
+		return
+	}
+	if s.handleLegacyAcceptance(input) {
+		return
+	}
+	if s.handleLegacySubscriber(input) {
+		return
+	}
+	s.handleLegacyLogger(input)
+}
+
+func (s *MapdSettings) handleControl(input custom.MapdIn) bool {
 	switch input.Type() {
 	case custom.MapdInputType_reloadSettings:
 		s.Default()
@@ -289,6 +322,14 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		s.Default()
 	case custom.MapdInputType_loadRecommendedSettings:
 		s.Recommended()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleDownload(input custom.MapdIn) bool {
+	switch input.Type() {
 	case custom.MapdInputType_cancelDownload:
 		if s.downloadActive {
 			select {
@@ -300,23 +341,21 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		path, err := input.Str()
 		if err != nil {
 			slog.Warn("failed to read download path string", "error", err)
-			return
+			return true
 		}
 		if !s.downloadActive {
 			s.downloadActive = true
 			s.cancelDownload = make(chan bool, 1)
 			go Download(path, s.downloadProgress, s.cancelDownload)
 		}
-	case custom.MapdInputType_acceptSpeedLimit:
-		s.AcceptSpeedLimit()
-	case custom.MapdInputType_setJsonPathBool:
-		s.setSetting(input)
-	case custom.MapdInputType_setJsonPathFloat:
-		s.setSetting(input)
-	case custom.MapdInputType_setJsonPathText:
-		s.setSetting(input)
+	default:
+		return false
+	}
+	return true
+}
 
-	// DEPRECATED settings inputs
+func (s *MapdSettings) handleLegacyPersonality(input custom.MapdIn) bool {
+	switch input.Type() {
 	case custom.MapdInputType_setVisionCurveMinTargetV:
 		s.Personalities.Aggressive.VisionCurveMinTargetV = input.Float()
 		s.Personalities.Relaxed.VisionCurveMinTargetV = input.Float()
@@ -325,26 +364,6 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		s.Personalities.Aggressive.VisionCurveTargetLatA = input.Float()
 		s.Personalities.Relaxed.VisionCurveTargetLatA = input.Float()
 		s.Personalities.Standard.VisionCurveTargetLatA = input.Float()
-	case custom.MapdInputType_setVisionCurveSpeedControl:
-		s.VisionCurveSpeedControlEnabled = input.Bool()
-	case custom.MapdInputType_setSpeedLimitControl:
-		s.SpeedLimitControlEnabled = input.Bool()
-	case custom.MapdInputType_setConditionalSpeedLimitControl:
-		s.ConditionalSpeedLimitControlEnabled = input.Bool()
-	case custom.MapdInputType_setMapCurveSpeedControl:
-		s.MapCurveSpeedControlEnabled = input.Bool()
-	case custom.MapdInputType_setSpeedLimitOffset:
-		s.SpeedLimitSettings.SpeedLimitOffset = input.Float()
-	case custom.MapdInputType_setEnableSpeed:
-		s.EnableSpeed = input.Float()
-	case custom.MapdInputType_setVisionCurveUseEnableSpeed:
-		s.VisionCurveUseEnableSpeed = input.Bool()
-	case custom.MapdInputType_setMapCurveUseEnableSpeed:
-		s.MapCurveUseEnableSpeed = input.Bool()
-	case custom.MapdInputType_setSpeedLimitUseEnableSpeed:
-		s.SpeedLimitUseEnableSpeed = input.Bool()
-	case custom.MapdInputType_setHoldLastSeenSpeedLimit:
-		s.SpeedLimitSettings.HoldLastSeenSpeedLimit = input.Bool()
 	case custom.MapdInputType_setTargetSpeedJerk:
 		s.Personalities.Aggressive.TargetSpeedJerk = input.Float()
 		s.Personalities.Relaxed.TargetSpeedJerk = input.Float()
@@ -363,25 +382,10 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		s.Personalities.Aggressive.SpeedLimitDecreaseTargetSpeedTimeOffset = input.Float()
 		s.Personalities.Relaxed.SpeedLimitDecreaseTargetSpeedTimeOffset = input.Float()
 		s.Personalities.Standard.SpeedLimitDecreaseTargetSpeedTimeOffset = input.Float()
-	case custom.MapdInputType_setDefaultLaneWidth:
-		s.DefaultLaneWidth = input.Float()
 	case custom.MapdInputType_setMapCurveTargetLatA:
 		s.Personalities.Aggressive.MapCurveTargetLatA = input.Float()
 		s.Personalities.Relaxed.MapCurveTargetLatA = input.Float()
 		s.Personalities.Standard.MapCurveTargetLatA = input.Float()
-	case custom.MapdInputType_setExternalSpeedLimitControl:
-		s.ExternalSpeedLimitControlEnabled = input.Bool()
-	case custom.MapdInputType_setSpeedLimitPriority:
-		priority, err := input.Str()
-		if err != nil {
-			slog.Warn("failed to read speed limit priority string", "error", err)
-			return
-		}
-		s.SpeedLimitSettings.SpeedLimitPriority = priority
-	case custom.MapdInputType_setExternalSpeedLimit:
-		s.externalSpeedLimit = input.Float()
-	case custom.MapdInputType_setHoldSpeedLimitWhileChangingSetSpeed:
-		s.SpeedLimitSettings.HoldSpeedLimitWhileChangingSetSpeed = input.Bool()
 	case custom.MapdInputType_setSpeedUpForNextSpeedLimit:
 		s.Personalities.Aggressive.SpeedUpForNextSpeedLimit = input.Bool()
 		s.Personalities.Relaxed.SpeedUpForNextSpeedLimit = input.Bool()
@@ -390,12 +394,83 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		s.Personalities.Aggressive.SlowDownForNextSpeedLimit = input.Bool()
 		s.Personalities.Relaxed.SlowDownForNextSpeedLimit = input.Bool()
 		s.Personalities.Standard.SlowDownForNextSpeedLimit = input.Bool()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleLegacyControls(input custom.MapdIn) bool {
+	switch input.Type() {
+	case custom.MapdInputType_setVisionCurveSpeedControl:
+		s.VisionCurveSpeedControlEnabled = input.Bool()
+	case custom.MapdInputType_setSpeedLimitControl:
+		s.SpeedLimitControlEnabled = input.Bool()
+	case custom.MapdInputType_setConditionalSpeedLimitControl:
+		s.ConditionalSpeedLimitControlEnabled = input.Bool()
+	case custom.MapdInputType_setMapCurveSpeedControl:
+		s.MapCurveSpeedControlEnabled = input.Bool()
+	case custom.MapdInputType_setEnableSpeed:
+		s.EnableSpeed = input.Float()
+	case custom.MapdInputType_setVisionCurveUseEnableSpeed:
+		s.VisionCurveUseEnableSpeed = input.Bool()
+	case custom.MapdInputType_setMapCurveUseEnableSpeed:
+		s.MapCurveUseEnableSpeed = input.Bool()
+	case custom.MapdInputType_setSpeedLimitUseEnableSpeed:
+		s.SpeedLimitUseEnableSpeed = input.Bool()
+	case custom.MapdInputType_setDefaultLaneWidth:
+		s.DefaultLaneWidth = input.Float()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleLegacyLimits(input custom.MapdIn) bool {
+	switch input.Type() {
+	case custom.MapdInputType_setSpeedLimitOffset:
+		s.SpeedLimitSettings.SpeedLimitOffset = input.Float()
+	case custom.MapdInputType_setHoldLastSeenSpeedLimit:
+		s.SpeedLimitSettings.HoldLastSeenSpeedLimit = input.Bool()
+	case custom.MapdInputType_setExternalSpeedLimitControl:
+		s.ExternalSpeedLimitControlEnabled = input.Bool()
+	case custom.MapdInputType_setSpeedLimitPriority:
+		priority, err := input.Str()
+		if err != nil {
+			slog.Warn("failed to read speed limit priority string", "error", err)
+			return true
+		}
+		s.SpeedLimitSettings.SpeedLimitPriority = priority
+	case custom.MapdInputType_setExternalSpeedLimit:
+		s.externalSpeedLimit = input.Float()
+	case custom.MapdInputType_setHoldSpeedLimitWhileChangingSetSpeed:
+		s.SpeedLimitSettings.HoldSpeedLimitWhileChangingSetSpeed = input.Bool()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleLegacyAcceptance(input custom.MapdIn) bool {
+	switch input.Type() {
 	case custom.MapdInputType_setSpeedLimitChangeRequiresAccept:
 		s.SpeedLimitSettings.SpeedLimitChangeRequiresAccept = input.Bool()
 	case custom.MapdInputType_setPressGasToAcceptSpeedLimit:
 		s.SpeedLimitSettings.PressGasToAcceptSpeedLimit = input.Bool()
 	case custom.MapdInputType_setPressGasToOverrideSpeedLimit:
 		s.SpeedLimitSettings.PressGasToOverrideSpeedLimit = input.Bool()
+	case custom.MapdInputType_setAdjustSetSpeedToAcceptSpeedLimit:
+		s.SpeedLimitSettings.AdjustSetSpeedToAcceptSpeedLimit = input.Bool()
+	case custom.MapdInputType_setAcceptSpeedLimitTimeout:
+		s.SpeedLimitSettings.AcceptSpeedLimitTimeout = input.Float()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleLegacySubscriber(input custom.MapdIn) bool {
+	switch input.Type() {
 	case custom.MapdInputType_setShadowCarState:
 		s.SubscriberSettings.ShadowCarState = input.Bool()
 	case custom.MapdInputType_setShadowModelV2:
@@ -404,10 +479,14 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 		s.SubscriberSettings.ShadowGpsLocation = input.Bool()
 	case custom.MapdInputType_setShadowGpsLocationExternal:
 		s.SubscriberSettings.ShadowGpsLocationExternal = input.Bool()
-	case custom.MapdInputType_setAdjustSetSpeedToAcceptSpeedLimit:
-		s.SpeedLimitSettings.AdjustSetSpeedToAcceptSpeedLimit = input.Bool()
-	case custom.MapdInputType_setAcceptSpeedLimitTimeout:
-		s.SpeedLimitSettings.AcceptSpeedLimitTimeout = input.Float()
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *MapdSettings) handleLegacyLogger(input custom.MapdIn) {
+	switch input.Type() {
 	case custom.MapdInputType_setLogLevel:
 		logLevel, err := input.Str()
 		if err != nil {
@@ -426,42 +505,38 @@ func (s *MapdSettings) Handle(input custom.MapdIn) {
 }
 
 func (s *MapdSettings) PrioritySpeedLimit(mapLimit float32) float32 {
-	if s.SpeedLimitControlEnabled && !s.ExternalSpeedLimitControlEnabled {
-		return mapLimit
-	}
-	if s.ExternalSpeedLimitControlEnabled && !s.SpeedLimitControlEnabled {
-		return s.externalSpeedLimit
-	}
 	if !s.SpeedLimitControlEnabled && !s.ExternalSpeedLimitControlEnabled {
 		return 0
 	}
-	switch s.SpeedLimitSettings.SpeedLimitPriority {
-	case PRIORITY_MAP:
-		if mapLimit == 0 {
-			return s.externalSpeedLimit
-		}
-		return mapLimit
-	case PRIORITY_EXTERNAL:
-		if s.externalSpeedLimit == 0 {
+	if s.SpeedLimitControlEnabled != s.ExternalSpeedLimitControlEnabled {
+		if s.SpeedLimitControlEnabled {
 			return mapLimit
 		}
 		return s.externalSpeedLimit
+	}
+	return selectPrioritySpeed(mapLimit, s.externalSpeedLimit, s.SpeedLimitSettings.SpeedLimitPriority)
+}
+
+func selectPrioritySpeed(mapLimit, externalLimit float32, priority string) float32 {
+	switch priority {
+	case PRIORITY_EXTERNAL:
+		if externalLimit != 0 {
+			return externalLimit
+		}
 	case PRIORITY_HIGHEST:
-		return max(mapLimit, s.externalSpeedLimit)
+		return max(mapLimit, externalLimit)
 	case PRIORITY_LOWEST:
-		if mapLimit == 0 {
-			return s.externalSpeedLimit
+		if mapLimit != 0 && externalLimit != 0 {
+			return min(mapLimit, externalLimit)
 		}
-		if s.externalSpeedLimit == 0 {
-			return mapLimit
+		if externalLimit != 0 {
+			return externalLimit
 		}
-		return min(mapLimit, s.externalSpeedLimit)
-	default:
-		if mapLimit == 0 {
-			return s.externalSpeedLimit
-		}
+	}
+	if mapLimit != 0 {
 		return mapLimit
 	}
+	return externalLimit
 }
 
 func (s *MapdSettings) setSetting(input custom.MapdIn) {

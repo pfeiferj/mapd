@@ -44,83 +44,8 @@ func CalculateJerkLimitedDistance(v0, a0, vTarget, aMax, jMax float32) (float32,
 	accelerating := vTarget > v0
 
 	// Set signs for acceleration and jerk based on direction
-	var aTarget, jTarget float32
-	if accelerating {
-		aTarget = aMax
-		// If current acceleration is already above target, start decelerating the acceleration
-		if a0 > aTarget {
-			jTarget = -jMax
-		} else {
-			jTarget = jMax
-		}
-	} else {
-		// Decelerating toward lower velocity
-		aTarget = -aMax
-		// If current acceleration is already below target (more negative), increase it
-		if a0 < aTarget {
-			jTarget = jMax
-		} else {
-			jTarget = -jMax
-		}
-	}
-
-	// Phase 1: Change acceleration from a0 toward aTarget using jerk
-	aDiff := aTarget - a0
-
-	// Check if we need to change acceleration at all
-	if Abs(aDiff) < 0.001 {
-		// Already at target acceleration, skip to constant acceleration phase
-		profile.T1 = 0
-		profile.V1 = v0
-		profile.D1 = 0
-		profile.A1 = a0
-	} else {
-		// Time to reach target acceleration
-		profile.T1 = float32(Abs(aDiff / jTarget))
-
-		// Check if we reach target velocity before reaching target acceleration
-		// Velocity after jerk phase: v = v0 + a0*t + 0.5*j*t²
-		vAfterJerk := v0 + a0*profile.T1 + 0.5*jTarget*profile.T1*profile.T1
-
-		velocityReached := (accelerating && vAfterJerk >= vTarget) || (!accelerating && vAfterJerk <= vTarget)
-
-		if velocityReached {
-			// We reach target velocity during jerk phase
-			// Solve: vTarget = v0 + a0*t + 0.5*j*t²
-			// Rearrange: 0.5*j*t² + a0*t + (v0 - vTarget) = 0
-			a := 0.5 * jTarget
-			b := a0
-			c := v0 - vTarget
-
-			discriminant := b*b - 4*a*c
-			if discriminant < 0 {
-				// No solution, use full jerk phase
-				profile.V1 = vAfterJerk
-				profile.A1 = aTarget
-			} else {
-				// Select positive root
-				sqrtDisc := float32(math.Sqrt(float64(discriminant)))
-				t1 := (-b + sqrtDisc) / (2 * a)
-				t2 := (-b - sqrtDisc) / (2 * a)
-
-				if t1 > 0 && (t2 <= 0 || t1 < t2) {
-					profile.T1 = t1
-				} else if t2 > 0 {
-					profile.T1 = t2
-				}
-
-				profile.V1 = vTarget
-				profile.A1 = a0 + jTarget*profile.T1
-			}
-		} else {
-			// Normal case: complete the jerk phase
-			profile.V1 = vAfterJerk
-			profile.A1 = aTarget
-		}
-
-		// Distance during jerk phase: d = v0*t + 0.5*a0*t² + (1/6)*j*t³
-		profile.D1 = v0*profile.T1 + 0.5*a0*profile.T1*profile.T1 + (1.0/6.0)*jTarget*profile.T1*profile.T1*profile.T1
-	}
+	aTarget, jTarget := jerkTargets(accelerating, a0, aMax, jMax)
+	profile.applyJerk(v0, a0, vTarget, aTarget, jTarget)
 
 	// Phase 2: Constant acceleration (if target not yet reached)
 	vRemaining := vTarget - profile.V1
@@ -157,4 +82,66 @@ func CalculateJerkLimitedDistance(v0, a0, vTarget, aMax, jMax float32) (float32,
 func CalculateJerkLimitedDistanceSimple(v0, a0, vTarget, aMax, jMax float32) float32 {
 	distance, _ := CalculateJerkLimitedDistance(v0, a0, vTarget, aMax, jMax)
 	return distance
+}
+
+func (profile *JerkProfile) applyJerk(v0, a0, vTarget, aTarget, jTarget float32) {
+	accelerating := vTarget > v0
+	// Phase 1: Change acceleration from a0 toward aTarget using jerk
+	aDiff := aTarget - a0
+
+	// Check if we need to change acceleration at all
+	if Abs(aDiff) < 0.001 {
+		// Already at target acceleration, skip to constant acceleration phase
+		profile.T1 = 0
+		profile.V1 = v0
+		profile.D1 = 0
+		profile.A1 = a0
+	} else {
+		// Time to reach target acceleration
+		profile.T1 = float32(Abs(aDiff / jTarget))
+
+		// Check if we reach target velocity before reaching target acceleration
+		// Velocity after jerk phase: v = v0 + a0*t + 0.5*j*t²
+		vAfterJerk := v0 + a0*profile.T1 + 0.5*jTarget*profile.T1*profile.T1
+
+		velocityReached := (accelerating && vAfterJerk >= vTarget) || (!accelerating && vAfterJerk <= vTarget)
+
+		profile.V1 = vAfterJerk
+		profile.A1 = aTarget
+		if velocityReached {
+			profile.stopAtTarget(v0, a0, vTarget, jTarget)
+		}
+		// Distance during jerk phase: d = v0*t + 0.5*a0*t² + (1/6)*j*t³
+		profile.D1 = v0*profile.T1 + 0.5*a0*profile.T1*profile.T1 + (1.0/6.0)*jTarget*profile.T1*profile.T1*profile.T1
+	}
+}
+
+// stopAtTarget shortens the jerk phase to the first positive root of
+// vTarget = v0 + a0*t + 0.5*j*t². Keep the full phase if no real root exists.
+func (profile *JerkProfile) stopAtTarget(v0, a0, vTarget, jTarget float32) {
+	a, b, c := 0.5*jTarget, a0, v0-vTarget
+	discriminant := b*b - 4*a*c
+	if discriminant < 0 {
+		return
+	}
+	sqrtDisc := float32(math.Sqrt(float64(discriminant)))
+	t1, t2 := (-b+sqrtDisc)/(2*a), (-b-sqrtDisc)/(2*a)
+	if t1 > 0 && (t2 <= 0 || t1 < t2) {
+		profile.T1 = t1
+	} else if t2 > 0 {
+		profile.T1 = t2
+	}
+	profile.V1 = vTarget
+	profile.A1 = a0 + jTarget*profile.T1
+}
+
+func jerkTargets(accelerating bool, a0, aMax, jMax float32) (float32, float32) {
+	aTarget, jTarget := aMax, jMax
+	if !accelerating {
+		aTarget, jTarget = -aMax, -jMax
+	}
+	if (accelerating && a0 > aTarget) || (!accelerating && a0 < aTarget) {
+		jTarget = -jTarget
+	}
+	return aTarget, jTarget
 }

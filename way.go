@@ -73,20 +73,7 @@ func selectBestWayAdvanced(possibleWays []maps.Way, location log.GpsLocationData
 
 		score -= onWay.Distance.Distance * 0.1
 
-		if currentWay.Nodes.Len() > 0 {
-			currentName := currentWay.WayName()
-			currentRef := currentWay.WayRef()
-			wayName := way.WayName()
-			wayRef := way.WayRef()
-
-			if len(currentName) > 0 && currentName == wayName {
-				score += 30.0
-			}
-			if len(currentRef) > 0 && currentRef == wayRef {
-				score += 25.0
-			}
-		}
-
+		score = rewardContinuity(score, currentWay, way)
 		if score > bestScore {
 			bestScore = score
 			bestWay = way
@@ -123,53 +110,53 @@ func GetCurrentWay(currentWay CurrentWay, nextWays []maps.NextWayResult, offline
 		}
 	}
 
-	for _, nextWay := range nextWays {
-		if nextWay.Way.Nodes.Len() == 0 {
-			continue
+	for _, next := range nextWays {
+		if match, ok := matchNewWay(next.Way, location, custom.WaySelectionType_predicted); ok {
+			return match, nil
 		}
-		onWay, err := nextWay.Way.OnWay(location, nextWay.Way.DistanceMultiplier())
-		if err == nil && onWay.OnWay {
-			start, end := nextWay.Way.GetStartEnd(onWay.IsForward)
-			return CurrentWay{
-				Way:               nextWay.Way,
-				Distance:          onWay.Distance,
-				OnWay:             onWay,
-				StartPosition:     start,
-				EndPosition:       end,
-				ConfidenceCounter: 1,
-				LastChangeTime:    time.Now(),
-				StableDistance:    onWay.Distance.Distance,
-				SelectionType:     custom.WaySelectionType_predicted,
-			}, nil
+	}
+	possible := selectBestWayAdvanced(getPossibleWays(offline, location), location, currentWay.Way)
+	if match, ok := matchNewWay(possible, location, custom.WaySelectionType_possible); ok {
+		return match, nil
+	}
+	return extendCurrentWay(currentWay, location, distanceFromCurrentWay)
+}
+
+func rewardContinuity(score float32, currentWay, way maps.Way) float32 {
+	if currentWay.Nodes.Len() > 0 {
+		currentName := currentWay.WayName()
+		currentRef := currentWay.WayRef()
+		wayName := way.WayName()
+		wayRef := way.WayRef()
+
+		if len(currentName) > 0 && currentName == wayName {
+			score += 30.0
 		}
-		if err != nil {
-			slog.Debug("failed to check if on way", "error", err)
+		if len(currentRef) > 0 && currentRef == wayRef {
+			score += 25.0
 		}
 	}
 
-	possibleWays := getPossibleWays(offline, location)
-	selectedWay := selectBestWayAdvanced(possibleWays, location, currentWay.Way)
-	if selectedWay.Nodes.Len() > 0 {
-		selectedOnWay, err := selectedWay.OnWay(location, selectedWay.DistanceMultiplier())
-		if err == nil && selectedOnWay.OnWay {
-			start, end := selectedWay.GetStartEnd(selectedOnWay.IsForward)
-			return CurrentWay{
-				Way:               selectedWay,
-				Distance:          selectedOnWay.Distance,
-				OnWay:             selectedOnWay,
-				StartPosition:     start,
-				EndPosition:       end,
-				ConfidenceCounter: 1,
-				LastChangeTime:    time.Now(),
-				StableDistance:    selectedOnWay.Distance.Distance,
-				SelectionType:     custom.WaySelectionType_possible,
-			}, nil
-		}
-		if err != nil {
-			slog.Debug("failed to check if on way", "error", err)
-		}
-	}
+	return score
+}
 
+func matchNewWay(way maps.Way, location log.GpsLocationData, source custom.WaySelectionType) (CurrentWay, bool) {
+	if way.Nodes.Len() == 0 {
+		return CurrentWay{}, false
+	}
+	match, err := way.OnWay(location, way.DistanceMultiplier())
+	if err != nil {
+		slog.Debug("failed to check if on way", "error", err)
+		return CurrentWay{}, false
+	}
+	if !match.OnWay {
+		return CurrentWay{}, false
+	}
+	start, end := way.GetStartEnd(match.IsForward)
+	return CurrentWay{Way: way, Distance: match.Distance, OnWay: match, StartPosition: start, EndPosition: end, ConfidenceCounter: 1, LastChangeTime: time.Now(), StableDistance: match.Distance.Distance, SelectionType: source}, true
+}
+
+func extendCurrentWay(currentWay CurrentWay, location log.GpsLocationData, distanceFromCurrentWay float32) (CurrentWay, error) {
 	if currentWay.Way.Nodes.Len() > 0 {
 		onWay, err := currentWay.Way.OnWay(location, 2)
 		if err == nil && onWay.OnWay {

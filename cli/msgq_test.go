@@ -12,12 +12,20 @@ import (
 func TestMsgqQueueSizeFlag(t *testing.T) {
 	original := settings.Settings
 	t.Cleanup(func() { settings.Settings = original })
-	for _, tc := range []struct {
-		name, env string
-		args      []string
-		want      int64
-		wantErr   bool
-	}{
+	for _, tc := range msgqQueueSizeCases() {
+		t.Run(tc.name, func(t *testing.T) { runMsgqQueueSizeCase(t, tc) })
+	}
+}
+
+type msgqQueueSizeCase struct {
+	name, env string
+	args      []string
+	want      int64
+	wantErr   bool
+}
+
+func msgqQueueSizeCases() []msgqQueueSizeCase {
+	return []msgqQueueSizeCase{
 		{name: "setting", want: 15},
 		{name: "environment", env: "31", want: 31},
 		{name: "flag", args: []string{"--msgq-queue-size", "63"}, want: 63},
@@ -31,33 +39,29 @@ func TestMsgqQueueSizeFlag(t *testing.T) {
 		{name: "invalid environment", env: "bad", wantErr: true},
 		{name: "fractional flag", args: []string{"--msgq-queue-size=1.5"}, wantErr: true},
 		{name: "overflow", args: []string{"--msgq-queue-size=9223372036854775808"}, wantErr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("MAPD_MSGQ_QUEUE_SIZE", tc.env)
-			if tc.env == "" {
-				if err := os.Unsetenv("MAPD_MSGQ_QUEUE_SIZE"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			settings.Settings = settings.MapdSettings{MsgqQueueSize: 15}
-			action := func(context.Context, *cli.Command) error { return nil }
-			cmd := &cli.Command{
-				Flags:    []cli.Flag{msgqQueueSizeFlag()},
-				Before:   configureMsgqQueueSize,
-				Action:   action,
-				Commands: []*cli.Command{{Name: interactiveCommand, Action: action}},
-			}
-			err := cmd.Run(context.Background(), append([]string{"mapd"}, tc.args...))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err=%v, wantErr=%t", err, tc.wantErr)
-			}
-			if tc.wantErr {
-				return
-			}
-			got, err := settings.Settings.EffectiveMsgqQueueSize()
-			if err != nil || got != tc.want {
-				t.Fatalf("got %d, err=%v; want %d", got, err, tc.want)
-			}
-		})
+	}
+}
+
+func runMsgqQueueSizeCase(t *testing.T, tc msgqQueueSizeCase) {
+	t.Helper()
+	t.Setenv("MAPD_MSGQ_QUEUE_SIZE", tc.env)
+	if tc.env == "" {
+		if err := os.Unsetenv("MAPD_MSGQ_QUEUE_SIZE"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings.Settings = settings.MapdSettings{MsgqQueueSize: 15}
+	action := func(context.Context, *cli.Command) error { return nil }
+	cmd := &cli.Command{Flags: []cli.Flag{msgqQueueSizeFlag()}, Before: configureMsgqQueueSize, Action: action, Commands: []*cli.Command{{Name: interactiveCommand, Action: action}}}
+	err := cmd.Run(context.Background(), append([]string{"mapd"}, tc.args...))
+	if (err != nil) != tc.wantErr {
+		t.Fatalf("err=%v, wantErr=%t", err, tc.wantErr)
+	}
+	if tc.wantErr {
+		return
+	}
+	got, err := settings.Settings.EffectiveMsgqQueueSize()
+	if err != nil || got != tc.want {
+		t.Fatalf("got %d, err=%v; want %d", got, err, tc.want)
 	}
 }

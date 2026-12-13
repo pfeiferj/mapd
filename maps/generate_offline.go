@@ -140,88 +140,84 @@ func GenerateOffline(s OfflineSettings) {
 
 	scannedWays := []TmpWay{}
 	areas := generateAreas()
-	index := 0
-	allMinLat := float64(90)
-	allMinLon := float64(180)
-	allMaxLat := float64(-90)
-	allMaxLon := float64(-180)
-
 	slog.Info("Scanning Ways")
 	for scanner.Scan() {
 		way, _ := scanner.Object().(*osm.Way)
 		if way != nil && len(way.Nodes) > 1 {
-			tags := way.TagMap()
-			lanes, _ := strconv.ParseUint(tags["lanes"], 10, 8)
-			tmpWay := TmpWay{
-				Nodes:            make([]TmpNode, len(way.Nodes)),
-				Name:             tags["name"],
-				Ref:              tags["ref"],
-				Hazard:           tags["hazard"],
-				MaxSpeed:         parseWayMaxSpeed(tags),
-				MaxSpeedForward:  parseOfflineMaxSpeed(tags["maxspeed:forward"]),
-				MaxSpeedBackward: parseOfflineMaxSpeed(tags["maxspeed:backward"]),
-				MaxSpeedAdvisory: ParseMaxSpeed(tags["maxspeed:advisory"]),
-				Lanes:            uint8(lanes),
-				Id:               int64(way.ID),
-				HighwayClass:     HighwayClassFromTag(tags["highway"]),
-
-				MaxSpeedConditional:         tags["maxspeed:conditional"],
-				MaxSpeedForwardConditional:  tags["maxspeed:forward:conditional"],
-				MaxSpeedBackwardConditional: tags["maxspeed:backward:conditional"],
-			}
-			index++
-
-			minLat := float64(90)
-			minLon := float64(180)
-			maxLat := float64(-90)
-			maxLon := float64(-180)
-			for i, n := range way.Nodes {
-				if n.Lat < minLat {
-					minLat = n.Lat
-				}
-				if n.Lon < minLon {
-					minLon = n.Lon
-				}
-				if n.Lat > maxLat {
-					maxLat = n.Lat
-				}
-				if n.Lon > maxLon {
-					maxLon = n.Lon
-				}
-				tmpWay.Nodes[i].Latitude = n.Lat
-				tmpWay.Nodes[i].Longitude = n.Lon
-			}
-			switch tags["oneway"] {
-			case "yes", "1":
-				tmpWay.OneWay = true
-			case "-1":
-				tmpWay.OneWay = true
-				slices.Reverse(tmpWay.Nodes)
-				tmpWay.MaxSpeedForward, tmpWay.MaxSpeedBackward = tmpWay.MaxSpeedBackward, tmpWay.MaxSpeedForward
-				tmpWay.MaxSpeedForwardConditional, tmpWay.MaxSpeedBackwardConditional = tmpWay.MaxSpeedBackwardConditional, tmpWay.MaxSpeedForwardConditional
-			case "":
-				tmpWay.OneWay = tags["junction"] == "roundabout" || tags["highway"] == motorwayTag
-			}
-			tmpWay.Box.MinPos = m.NewPosition(minLat, minLon)
-			tmpWay.Box.MaxPos = m.NewPosition(maxLat, maxLon)
-			if minLat < allMinLat {
-				allMinLat = minLat
-			}
-			if minLon < allMinLon {
-				allMinLon = minLon
-			}
-			if maxLat > allMaxLat {
-				allMaxLat = maxLat
-			}
-			if maxLon > allMaxLon {
-				allMaxLon = maxLon
-			}
-			scannedWays = append(scannedWays, tmpWay)
+			scannedWays = append(scannedWays, offlineWay(way))
 		}
 	}
 	panicOnError(scanner.Err(), "could not scan map pbf file")
 
 	slog.Info("Finding Bounds")
+	areaWays := indexAreaWays(s, areas, scannedWays)
+	writeAreas(s, areas, areaWays, scannedWays)
+	f, err := os.Open(s.OutputDirectory)
+	panicOnError(err, "could not open bounds directory")
+	panicOnError(f.Sync(), "could not fsync bounds directory")
+	panicOnError(f.Close(), "could not close bounds directory")
+
+	slog.Info("Done Generating Offline Map")
+}
+
+func offlineWay(way *osm.Way) TmpWay {
+	tags := way.TagMap()
+	lanes, _ := strconv.ParseUint(tags["lanes"], 10, 8)
+	tmpWay := TmpWay{
+		Nodes:            make([]TmpNode, len(way.Nodes)),
+		Name:             tags["name"],
+		Ref:              tags["ref"],
+		Hazard:           tags["hazard"],
+		MaxSpeed:         parseWayMaxSpeed(tags),
+		MaxSpeedForward:  parseOfflineMaxSpeed(tags["maxspeed:forward"]),
+		MaxSpeedBackward: parseOfflineMaxSpeed(tags["maxspeed:backward"]),
+		MaxSpeedAdvisory: ParseMaxSpeed(tags["maxspeed:advisory"]),
+		Lanes:            uint8(lanes),
+		Id:               int64(way.ID),
+		HighwayClass:     HighwayClassFromTag(tags["highway"]),
+
+		MaxSpeedConditional:         tags["maxspeed:conditional"],
+		MaxSpeedForwardConditional:  tags["maxspeed:forward:conditional"],
+		MaxSpeedBackwardConditional: tags["maxspeed:backward:conditional"],
+	}
+
+	minLat := float64(90)
+	minLon := float64(180)
+	maxLat := float64(-90)
+	maxLon := float64(-180)
+	for i, n := range way.Nodes {
+		if n.Lat < minLat {
+			minLat = n.Lat
+		}
+		if n.Lon < minLon {
+			minLon = n.Lon
+		}
+		if n.Lat > maxLat {
+			maxLat = n.Lat
+		}
+		if n.Lon > maxLon {
+			maxLon = n.Lon
+		}
+		tmpWay.Nodes[i].Latitude = n.Lat
+		tmpWay.Nodes[i].Longitude = n.Lon
+	}
+	switch tags["oneway"] {
+	case "yes", "1":
+		tmpWay.OneWay = true
+	case "-1":
+		tmpWay.OneWay = true
+		slices.Reverse(tmpWay.Nodes)
+		tmpWay.MaxSpeedForward, tmpWay.MaxSpeedBackward = tmpWay.MaxSpeedBackward, tmpWay.MaxSpeedForward
+		tmpWay.MaxSpeedForwardConditional, tmpWay.MaxSpeedBackwardConditional = tmpWay.MaxSpeedBackwardConditional, tmpWay.MaxSpeedForwardConditional
+	case "":
+		tmpWay.OneWay = tags["junction"] == "roundabout" || tags["highway"] == motorwayTag
+	}
+	tmpWay.Box.MinPos = m.NewPosition(minLat, minLon)
+	tmpWay.Box.MaxPos = m.NewPosition(maxLat, maxLon)
+	return tmpWay
+}
+
+func indexAreaWays(s OfflineSettings, areas []Area, scannedWays []TmpWay) [][]int {
 	overlap := math.Abs(s.Overlap)
 	areaWays := make([][]int, len(areas))
 
@@ -240,75 +236,59 @@ func GenerateOffline(s OfflineSettings) {
 		}
 	}
 
-	for areaIndex, area := range areas {
-		overlapBox := s.Box.Overlap(s.Overlap)
-		if !overlapBox.Contains(area.Box) {
-			continue
-		}
+	return areaWays
+}
 
-		haveWays := overlapBox.Overlapping(area.Box)
-		if !haveWays && !s.GenerateEmptyFiles {
-			continue
-		}
+func writeArea(s OfflineSettings, area Area) {
+	arena := capnp.MultiSegment(nil)
+	msg, seg, err := capnp.NewMessage(arena)
+	panicOnError(err, "could not create capnp arena for offline data")
+	rootOffline, err := offline.NewRootOffline(seg)
+	panicOnError(err, "could not create capnp root for offline data")
 
-		arena := capnp.MultiSegment(nil)
-		msg, seg, err := capnp.NewMessage(arena)
-		panicOnError(err, "could not create capnp arena for offline data")
-		rootOffline, err := offline.NewRootOffline(seg)
-		panicOnError(err, "could not create capnp root for offline data")
-
-		for _, wayIndex := range areaWays[areaIndex] {
-			area.Ways = append(area.Ways, scannedWays[wayIndex])
-		}
-
-		slog.Info("Writing Area")
-		ways, err := rootOffline.NewWays(int32(len(area.Ways)))
-		panicOnError(err, "could not create ways in offline data")
-		rootOffline.SetMinLat(area.Box.MinPos.Lat())
-		rootOffline.SetMinLon(area.Box.MinPos.Lon())
-		rootOffline.SetMaxLat(area.Box.MaxPos.Lat())
-		rootOffline.SetMaxLon(area.Box.MaxPos.Lon())
-		rootOffline.SetOverlap(s.Overlap)
-		for i, way := range area.Ways {
-			w := ways.At(i)
-			w.SetId(way.Id)
-			w.SetMinLat(way.Box.MinPos.Lat())
-			w.SetMinLon(way.Box.MinPos.Lon())
-			w.SetMaxLat(way.Box.MaxPos.Lat())
-			w.SetMaxLon(way.Box.MaxPos.Lon())
-			panicOnError(w.SetName(way.Name), "could not set way name")
-			panicOnError(w.SetRef(way.Ref), "could not set way ref")
-			panicOnError(w.SetHazard(way.Hazard), "could not set way hazard")
-			w.SetMaxSpeed(way.MaxSpeed)
-			w.SetMaxSpeedForward(way.MaxSpeedForward)
-			w.SetMaxSpeedBackward(way.MaxSpeedBackward)
-			panicOnError(w.SetMaxSpeedConditional(way.MaxSpeedConditional), "could not set way conditional max speed")
-			panicOnError(w.SetMaxSpeedForwardConditional(way.MaxSpeedForwardConditional), "could not set way forward conditional max speed")
-			panicOnError(w.SetMaxSpeedBackwardConditional(way.MaxSpeedBackwardConditional), "could not set way backward conditional max speed")
-			w.SetAdvisorySpeed(way.MaxSpeedAdvisory)
-			w.SetLanes(way.Lanes)
-			w.SetOneWay(way.OneWay)
-			w.SetHighwayClass(way.HighwayClass)
-			nodes, err := w.NewNodes(int32(len(way.Nodes)))
-			panicOnError(err, "could not create way nodes")
-			for j, node := range way.Nodes {
-				n := nodes.At(j)
-				n.SetLatitude(node.Latitude)
-				n.SetLongitude(node.Longitude)
-			}
-		}
-
-		data, err := msg.MarshalPacked()
-		panicOnError(err, "could not marshal offline data")
-		panicOnError(os.MkdirAll(GenerateBoundsDirName(area, s), 0o775), "could not create bounds directory")
-		panicOnError(os.WriteFile(GenerateBoundsFileName(area, s), data, 0o644), "could not write offline data to file")
+	slog.Info("Writing Area")
+	ways, err := rootOffline.NewWays(int32(len(area.Ways)))
+	panicOnError(err, "could not create ways in offline data")
+	rootOffline.SetMinLat(area.Box.MinPos.Lat())
+	rootOffline.SetMinLon(area.Box.MinPos.Lon())
+	rootOffline.SetMaxLat(area.Box.MaxPos.Lat())
+	rootOffline.SetMaxLon(area.Box.MaxPos.Lon())
+	rootOffline.SetOverlap(s.Overlap)
+	for i, way := range area.Ways {
+		writeOfflineWay(ways.At(i), way)
 	}
-	f, err := os.Open(s.OutputDirectory)
-	panicOnError(err, "could not open bounds directory")
-	panicOnError(f.Sync(), "could not fsync bounds directory")
-	panicOnError(f.Close(), "could not close bounds directory")
+	data, err := msg.MarshalPacked()
+	panicOnError(err, "could not marshal offline data")
+	panicOnError(os.MkdirAll(GenerateBoundsDirName(area, s), 0o775), "could not create bounds directory")
+	panicOnError(os.WriteFile(GenerateBoundsFileName(area, s), data, 0o644), "could not write offline data to file")
+}
 
-	slog.Info("Done Generating Offline Map")
+func writeOfflineWay(w offline.Way, way TmpWay) {
+	w.SetId(way.Id)
+	w.SetMinLat(way.Box.MinPos.Lat())
+	w.SetMinLon(way.Box.MinPos.Lon())
+	w.SetMaxLat(way.Box.MaxPos.Lat())
+	w.SetMaxLon(way.Box.MaxPos.Lon())
+	panicOnError(w.SetName(way.Name), "could not set way name")
+	panicOnError(w.SetRef(way.Ref), "could not set way ref")
+	panicOnError(w.SetHazard(way.Hazard), "could not set way hazard")
+	w.SetMaxSpeed(way.MaxSpeed)
+	w.SetMaxSpeedForward(way.MaxSpeedForward)
+	w.SetMaxSpeedBackward(way.MaxSpeedBackward)
+	panicOnError(w.SetMaxSpeedConditional(way.MaxSpeedConditional), "could not set way conditional max speed")
+	panicOnError(w.SetMaxSpeedForwardConditional(way.MaxSpeedForwardConditional), "could not set way forward conditional max speed")
+	panicOnError(w.SetMaxSpeedBackwardConditional(way.MaxSpeedBackwardConditional), "could not set way backward conditional max speed")
+	w.SetAdvisorySpeed(way.MaxSpeedAdvisory)
+	w.SetLanes(way.Lanes)
+	w.SetOneWay(way.OneWay)
+	w.SetHighwayClass(way.HighwayClass)
+	nodes, err := w.NewNodes(int32(len(way.Nodes)))
+	panicOnError(err, "could not create way nodes")
+	for j, node := range way.Nodes {
+		n := nodes.At(j)
+		n.SetLatitude(node.Latitude)
+		n.SetLongitude(node.Longitude)
+	}
 }
 
 func areaForPosition(pos m.Position) (Area, bool) {
@@ -379,16 +359,7 @@ func parseOfflineMaxSpeed(value string) float64 {
 }
 
 func ParseMaxSpeed(maxspeed string) float64 {
-	if country, taggedSpeed, ok := strings.Cut(maxspeed, ":"); ok && len(country) == 2 &&
-		country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' && country[1] <= 'Z' {
-		for _, prefix := range [...]string{"zone", "shared_zone", "city_limit"} {
-			if speed, ok := strings.CutPrefix(taggedSpeed, prefix); ok {
-				maxspeed = strings.TrimPrefix(speed, ":")
-				break
-			}
-		}
-	}
-
+	maxspeed = stripZonePrefix(maxspeed)
 	splitSpeed := strings.Split(maxspeed, " ")
 	if len(splitSpeed) == 0 {
 		return 0
@@ -413,4 +384,38 @@ func ParseMaxSpeed(maxspeed string) float64 {
 	}
 
 	return 0
+}
+
+func stripZonePrefix(maxspeed string) string {
+	if country, taggedSpeed, ok := strings.Cut(maxspeed, ":"); ok && len(country) == 2 &&
+		country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' && country[1] <= 'Z' {
+		for _, prefix := range [...]string{"zone", "shared_zone", "city_limit"} {
+			if speed, ok := strings.CutPrefix(taggedSpeed, prefix); ok {
+				maxspeed = strings.TrimPrefix(speed, ":")
+				break
+			}
+		}
+	}
+
+	return maxspeed
+}
+
+func writeAreas(s OfflineSettings, areas []Area, areaWays [][]int, scannedWays []TmpWay) {
+	for areaIndex, area := range areas {
+		overlapBox := s.Box.Overlap(s.Overlap)
+		if !overlapBox.Contains(area.Box) {
+			continue
+		}
+
+		haveWays := overlapBox.Overlapping(area.Box)
+		if !haveWays && !s.GenerateEmptyFiles {
+			continue
+		}
+
+		for _, wayIndex := range areaWays[areaIndex] {
+			area.Ways = append(area.Ways, scannedWays[wayIndex])
+		}
+
+		writeArea(s, area)
+	}
 }
