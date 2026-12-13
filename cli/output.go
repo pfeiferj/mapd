@@ -69,8 +69,8 @@ func (m outputModel) View() string {
 		gHeight = gWidth / 2
 	}
 
-	grid := make([]byte, int(gWidth*gHeight+gHeight+1))
-	for i := range int(gWidth*gHeight + gHeight + 1) {
+	grid := make([]byte, gWidth*gHeight+gHeight+1)
+	for i := range grid {
 		if i%(gWidth+1) == 0 && i != 0 {
 			grid[i] = '\n'
 		} else {

@@ -42,9 +42,7 @@ func Exists(path string) (bool, error) {
 }
 
 func ParamPath(name string) string {
-	var basePath string
-	basePath = ParamsPath
-	return filepath.Join(basePath, name)
+	return filepath.Join(ParamsPath, name)
 }
 
 func GetParam(path string) ([]byte, error) {

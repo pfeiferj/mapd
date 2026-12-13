@@ -409,11 +409,12 @@ func ParseMaxSpeed(maxspeed string) float64 {
 		return kphToMPS * float64(numeric)
 	}
 
-	if splitSpeed[1] == "kph" || splitSpeed[1] == "km/h" || splitSpeed[1] == "kmh" {
+	switch splitSpeed[1] {
+	case "kph", "km/h", "kmh":
 		return kphToMPS * float64(numeric)
-	} else if splitSpeed[1] == "mph" {
+	case "mph":
 		return mphToMPS * float64(numeric)
-	} else if splitSpeed[1] == "knots" {
+	case "knots":
 		return 0.514444 * float64(numeric)
 	}
 

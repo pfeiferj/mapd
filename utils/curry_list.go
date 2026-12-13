@@ -2,8 +2,8 @@ package utils
 
 type CurryList[T any] struct {
 	getter func(int) T
-	set []bool
-	val []T
+	set    []bool
+	val    []T
 }
 
 func (c *CurryList[T]) At(index int) T {
