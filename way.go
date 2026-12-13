@@ -56,7 +56,7 @@ func selectBestWayAdvanced(possibleWays []maps.Way, location log.GpsLocationData
 	bestScore := float32(-1000)
 
 	for _, way := range possibleWays {
-		onWay, err := way.OnWay(location, 1)
+		onWay, err := way.OnWay(location, way.DistanceMultiplier())
 		if err != nil || !onWay.OnWay {
 			continue
 		}
