@@ -79,37 +79,48 @@ func (m uiModel) Init() tea.Cmd {
 }
 
 func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" {
+	if key, ok := msg.(tea.KeyMsg); ok {
+		if key.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if msg.Type == tea.KeyEnter && m.state == showMenu && m.list.FilterState() != list.Filtering {
-			it := m.list.SelectedItem().(item)
-			m.state = it.state
+		if key.Type == tea.KeyEnter && m.state == showMenu && m.list.FilterState() != list.Filtering {
+			m.state = m.list.SelectedItem().(item).state
 			return m, nil
 		}
-	case tea.WindowSizeMsg:
-		h, v := docStyle.GetFrameSize()
-		m.list.SetSize(msg.Width-h, msg.Height-v)
-		m.settings, _ = m.settings.Update(msg, &m)
-		m.download, _ = m.download.Update(msg, &m)
-		m.output, _ = m.output.Update(msg, &m)
-		m.downloadProgress, _ = m.downloadProgress.Update(msg, &m)
-	case TickMsg:
-		extendedData, success := m.extendedSub.Read()
-		if success {
-			m.extendedData = extendedData
-			settingsData, _ := extendedData.Settings()
-			ms.Settings.Unmarshal([]byte(settingsData))
-			m.extendedDataValid = true
-		}
-		m.output, _ = m.output.Update(msg, &m)
-		m.downloadProgress, _ = m.downloadProgress.Update(msg, &m)
-		m.settings, _ = m.settings.Update(msg, &m)
+	}
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.resize(size)
+	}
+	if _, ok := msg.(TickMsg); ok {
+		m = m.tick(msg)
 		return m, tickEvery()
 	}
+	return m.dispatch(msg)
+}
 
+func (m *uiModel) resize(size tea.WindowSizeMsg) {
+	h, v := docStyle.GetFrameSize()
+	m.list.SetSize(size.Width-h, size.Height-v)
+	m.settings, _ = m.settings.Update(size, m)
+	m.download, _ = m.download.Update(size, m)
+	m.output, _ = m.output.Update(size, m)
+	m.downloadProgress, _ = m.downloadProgress.Update(size, m)
+}
+
+func (m uiModel) tick(msg tea.Msg) uiModel {
+	if data, success := m.extendedSub.Read(); success {
+		m.extendedData = data
+		settingsData, _ := data.Settings()
+		ms.Settings.Unmarshal([]byte(settingsData))
+		m.extendedDataValid = true
+	}
+	m.output, _ = m.output.Update(msg, &m)
+	m.downloadProgress, _ = m.downloadProgress.Update(msg, &m)
+	m.settings, _ = m.settings.Update(msg, &m)
+	return m
+}
+
+func (m uiModel) dispatch(msg tea.Msg) (uiModel, tea.Cmd) {
 	var cmd tea.Cmd
 	switch m.state {
 	case showSettings:

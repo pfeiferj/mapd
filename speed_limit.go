@@ -86,36 +86,35 @@ func (s *SpeedLimitState) SpeedLimitFinalSuggestion(enableSpeedActive bool, setS
 }
 
 func (s *SpeedLimitState) SuggestNewSpeedLimit(currentWay CurrentWay, car CarState) float32 {
-	currentLimit := ms.Settings.PrioritySpeedLimit(float32(currentWay.EffectiveMaxSpeed()))
-	s.Limit.Update(currentLimit)
-	if currentLimit == 0 && ms.Settings.SpeedLimitSettings.HoldLastSeenSpeedLimit {
-		currentLimit = s.Limit.LastValue
-	}
+	currentLimit := s.trackCurrentLimit(currentWay)
 	slSuggestedSpeed := currentLimit
 	if slSuggestedSpeed > 0 {
 		slSuggestedSpeed += ms.Settings.SpeedLimitSettings.SpeedLimitOffset
 	}
-	if s.NextLimit.Value > 0 {
-		offsetNextSpeedLimit := s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset
-		nextIsLower := currentLimit > s.NextLimit.Value
-		personality := ms.Settings.CurrentPersonality()
-		distanceToReachSpeed := m.CalculateJerkLimitedDistanceSimple(car.VEgo, car.AEgo, offsetNextSpeedLimit, personality.TargetSpeedAccel, personality.TargetSpeedJerk)
-		if nextIsLower {
-			distanceToReachSpeed += personality.SpeedLimitDecreaseTargetSpeedTimeOffset * (s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset)
-		} else {
-			distanceToReachSpeed += personality.SpeedLimitIncreaseTargetSpeedTimeOffset * (s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset)
-		}
-		if s.NextLimit.TriggerDistance > distanceToReachSpeed {
-			distanceToReachSpeed = s.NextLimit.TriggerDistance
-		}
-		if distanceToReachSpeed > s.NextLimit.TriggerDistance {
-			s.NextLimit.TriggerDistance = distanceToReachSpeed + 10
-		}
-		if !nextIsLower && personality.SpeedUpForNextSpeedLimit && s.NextLimit.Distance < distanceToReachSpeed {
-			slSuggestedSpeed = float32(offsetNextSpeedLimit)
-		} else if nextIsLower && personality.SlowDownForNextSpeedLimit && s.NextLimit.Distance < distanceToReachSpeed {
-			slSuggestedSpeed = float32(offsetNextSpeedLimit)
-		}
+	if !(s.NextLimit.Value > 0) {
+		return slSuggestedSpeed
+	}
+	offsetNextSpeedLimit := s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset
+	nextIsLower := currentLimit > s.NextLimit.Value
+	personality := ms.Settings.CurrentPersonality()
+	distanceToReachSpeed := m.CalculateJerkLimitedDistanceSimple(car.VEgo, car.AEgo, offsetNextSpeedLimit, personality.TargetSpeedAccel, personality.TargetSpeedJerk)
+	if nextIsLower {
+		distanceToReachSpeed += personality.SpeedLimitDecreaseTargetSpeedTimeOffset * (s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset)
+	} else {
+		distanceToReachSpeed += personality.SpeedLimitIncreaseTargetSpeedTimeOffset * (s.NextLimit.Value + ms.Settings.SpeedLimitSettings.SpeedLimitOffset)
+	}
+	if s.NextLimit.TriggerDistance > distanceToReachSpeed {
+		distanceToReachSpeed = s.NextLimit.TriggerDistance
+	}
+	if distanceToReachSpeed > s.NextLimit.TriggerDistance {
+		s.NextLimit.TriggerDistance = distanceToReachSpeed + 10
+	}
+	enabled := personality.SpeedUpForNextSpeedLimit
+	if nextIsLower {
+		enabled = personality.SlowDownForNextSpeedLimit
+	}
+	if enabled && s.NextLimit.Distance < distanceToReachSpeed {
+		return offsetNextSpeedLimit
 	}
 	return slSuggestedSpeed
 }
@@ -138,4 +137,13 @@ func checkWayForAdvisorySpeedChange(state *State, parent *Upcoming[float32], way
 	}
 
 	return false, parent.DefaultValue
+}
+
+func (s *SpeedLimitState) trackCurrentLimit(currentWay CurrentWay) float32 {
+	currentLimit := ms.Settings.PrioritySpeedLimit(float32(currentWay.EffectiveMaxSpeed()))
+	s.Limit.Update(currentLimit)
+	if currentLimit == 0 && ms.Settings.SpeedLimitSettings.HoldLastSeenSpeedLimit {
+		currentLimit = s.Limit.LastValue
+	}
+	return currentLimit
 }

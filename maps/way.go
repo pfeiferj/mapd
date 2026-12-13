@@ -653,17 +653,17 @@ func (w *Way) _isFreeway() bool {
 	nameUpper := strings.ToUpper(name)
 	refUpper := strings.ToUpper(ref)
 
-	if strings.Contains(nameUpper, "INTERSTATE") ||
-		strings.Contains(nameUpper, "FREEWAY") ||
-		strings.Contains(nameUpper, "EXPRESSWAY") ||
-		strings.Contains(nameUpper, "PARKWAY") ||
-		strings.HasPrefix(refUpper, "I-") ||
-		strings.HasPrefix(refUpper, "I ") ||
-		(lanes >= 4 && len(ref) > 0 && !strings.Contains(nameUpper, "STREET")) {
-		return true
-	}
+	return isFreewayName(nameUpper, refUpper) ||
+		(lanes >= 4 && len(ref) > 0 && !strings.Contains(nameUpper, "STREET"))
+}
 
-	return false
+func isFreewayName(name, ref string) bool {
+	return strings.Contains(name, "INTERSTATE") ||
+		strings.Contains(name, "FREEWAY") ||
+		strings.Contains(name, "EXPRESSWAY") ||
+		strings.Contains(name, "PARKWAY") ||
+		strings.HasPrefix(ref, "I-") ||
+		strings.HasPrefix(ref, "I ")
 }
 
 func (w *Way) IsFreeway() bool {
@@ -715,48 +715,53 @@ func (w *Way) _priority() int {
 	lanes := w.Way.Lanes()
 	name, _ := w.Way.Name()
 	ref, _ := w.Way.Ref()
-
 	priority := LANE_COUNT_PRIORITY[lanes]
 	if priority == 0 {
 		priority = 30
 	}
-
-	switch w.Context() {
-	case CONTEXT_FREEWAY:
-		if w.IsFreeway() {
-			priority += 30
-		}
-		nameUpper := strings.ToUpper(name)
-		if strings.Contains(nameUpper, "STREET") ||
-			strings.Contains(nameUpper, "AVENUE") {
-			priority -= 40
-		}
-
-	case CONTEXT_CITY:
-		if w.IsFreeway() {
-			priority += 10
-		}
-		nameUpper := strings.ToUpper(name)
-		if strings.Contains(nameUpper, "SERVICE") {
-			priority -= 5
-		}
-		// Boost local street names in city context
-		if strings.Contains(nameUpper, "STREET") ||
-			strings.Contains(nameUpper, "AVENUE") ||
-			strings.Contains(nameUpper, "ROAD") {
-			priority += 5
-		}
-
-	case CONTEXT_UNKNOWN:
-		if w.IsFreeway() {
-			priority += 20
-		}
-	}
-
+	priority += w.contextPriority(strings.ToUpper(name))
 	if len(ref) > 0 {
 		priority += 10
 	}
+	return priority
+}
 
+func (w *Way) contextPriority(name string) int {
+	switch w.Context() {
+	case CONTEXT_FREEWAY:
+		return w.freewayPriority(name)
+	case CONTEXT_CITY:
+		return w.cityPriority(name)
+	case CONTEXT_UNKNOWN:
+		if w.IsFreeway() {
+			return 20
+		}
+	}
+	return 0
+}
+
+func (w *Way) freewayPriority(name string) int {
+	priority := 0
+	if w.IsFreeway() {
+		priority += 30
+	}
+	if strings.Contains(name, "STREET") || strings.Contains(name, "AVENUE") {
+		priority -= 40
+	}
+	return priority
+}
+
+func (w *Way) cityPriority(name string) int {
+	priority := 0
+	if w.IsFreeway() {
+		priority += 10
+	}
+	if strings.Contains(name, "SERVICE") {
+		priority -= 5
+	}
+	if strings.Contains(name, "STREET") || strings.Contains(name, "AVENUE") || strings.Contains(name, "ROAD") {
+		priority += 5
+	}
 	return priority
 }
 
@@ -784,6 +789,31 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 		return NextWayResult{}, nil
 	}
 
+	matchNode, matchBearingNode := w.connectionNodes(isForward)
+	box := offlineMaps.OverlapBox()
+	if !box.PosInside(matchNode) {
+		return NextWayResult{}, nil
+	}
+
+	matchingWays, err := w.MatchingWays(offlineMaps, matchNode)
+	if err != nil {
+		return NextWayResult{StartPosition: matchNode}, errors.Wrap(err, "could not check for next ways")
+	}
+
+	matchingWays = legalConnections(matchingWays, matchNode)
+	if len(matchingWays) == 0 {
+		return NextWayResult{StartPosition: matchNode}, nil
+	}
+	if w.Context() == CONTEXT_FREEWAY {
+		matchingWays = preferThroughRoads(matchingWays)
+	}
+	best := w.chooseConnection(matchingWays, matchNode, matchBearingNode)
+	forward := best.IsForwardFrom(matchNode)
+	start, end := best.GetStartEnd(forward)
+	return NextWayResult{Way: best, StartPosition: start, EndPosition: end, IsForward: forward}, nil
+}
+
+func (w *Way) connectionNodes(isForward bool) (m.Position, m.Position) {
 	var matchNode m.Position
 	var matchBearingNode m.Position
 	if isForward {
@@ -798,16 +828,10 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 		}
 	}
 
-	box := offlineMaps.OverlapBox()
-	if !box.PosInside(matchNode) {
-		return NextWayResult{}, nil
-	}
+	return matchNode, matchBearingNode
+}
 
-	matchingWays, err := w.MatchingWays(offlineMaps, matchNode)
-	if err != nil {
-		return NextWayResult{StartPosition: matchNode}, errors.Wrap(err, "could not check for next ways")
-	}
-
+func legalConnections(matchingWays []Way, matchNode m.Position) []Way {
 	legalWays := []Way{}
 	for _, mWay := range matchingWays {
 		isForward := mWay.IsForwardFrom(matchNode)
@@ -816,28 +840,31 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 		}
 		legalWays = append(legalWays, mWay)
 	}
-	matchingWays = legalWays
+	return legalWays
+}
 
-	if len(matchingWays) == 0 {
-		return NextWayResult{StartPosition: matchNode}, nil
-	}
-
-	if w.Context() == CONTEXT_FREEWAY {
-		filteredWays := []Way{}
-		for _, mWay := range matchingWays {
-			name := mWay.WayName()
-			nameUpper := strings.ToUpper(name)
-			if !strings.Contains(nameUpper, "SERVICE") &&
-				!strings.Contains(nameUpper, "ACCESS") &&
-				(!strings.Contains(nameUpper, "RAMP") || mWay.Lanes() >= 2) {
-				filteredWays = append(filteredWays, mWay)
-			}
-		}
-		if len(filteredWays) > 0 {
-			matchingWays = filteredWays
+func preferThroughRoads(matchingWays []Way) []Way {
+	filteredWays := []Way{}
+	for _, mWay := range matchingWays {
+		name := mWay.WayName()
+		nameUpper := strings.ToUpper(name)
+		if !strings.Contains(nameUpper, "SERVICE") &&
+			!strings.Contains(nameUpper, "ACCESS") &&
+			(!strings.Contains(nameUpper, "RAMP") || mWay.Lanes() >= 2) {
+			filteredWays = append(filteredWays, mWay)
 		}
 	}
+	if len(filteredWays) > 0 {
+		return filteredWays
+	}
+	return matchingWays
+}
 
+// Prefer name, exact reference, then shared reference. Preserve source order for ties.
+func (w *Way) chooseConnection(ways []Way, node, bearing m.Position) Way {
+	if w.Nodes.Len() < 2 {
+		return ways[0]
+	}
 	curvatureThreshold := 0.15
 	if w.Context() == CONTEXT_CITY {
 		curvatureThreshold = 0.3
@@ -845,119 +872,43 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 		curvatureThreshold = 0.1
 	}
 
-	name := w.WayName()
-	if len(name) > 0 {
-		candidates := []Way{}
-		for _, mWay := range matchingWays {
-			mName := mWay.WayName()
-			if mName == name {
-				if w.Nodes.Len() > 1 && mWay.isValidConnection(matchNode, matchBearingNode, curvatureThreshold) {
-					candidates = append(candidates, mWay)
-				}
+	name, ref := w.WayName(), w.WayRef()
+	var groups [4][]Way
+	for _, way := range ways {
+		if !way.isValidConnection(node, bearing, curvatureThreshold) {
+			continue
+		}
+		rank := connectionRank(&way, name, ref)
+		groups[rank] = append(groups[rank], way)
+	}
+	for _, group := range groups {
+		if len(group) > 0 {
+			return selectBestCandidate(group, w.Context())
+		}
+	}
+	return ways[0]
+}
+
+func connectionRank(way *Way, name, ref string) int {
+	if name != "" && name == way.WayName() {
+		return 0
+	}
+	if ref == "" {
+		return 3
+	}
+	other := way.WayRef()
+	if ref == other {
+		return 1
+	}
+	otherRefs := strings.Split(other, ";")
+	for _, r := range strings.Split(ref, ";") {
+		for _, candidate := range otherRefs {
+			if strings.TrimSpace(r) == strings.TrimSpace(candidate) {
+				return 2
 			}
 		}
-
-		if len(candidates) > 0 {
-			bestWay := selectBestCandidate(candidates, w.Context())
-			isForward := bestWay.IsForwardFrom(matchNode)
-			start, end := bestWay.GetStartEnd(isForward)
-			return NextWayResult{
-				Way:           bestWay,
-				StartPosition: start,
-				EndPosition:   end,
-				IsForward:     isForward,
-			}, nil
-		}
 	}
-
-	ref := w.WayRef()
-	if len(ref) > 0 {
-		candidates := []Way{}
-		for _, mWay := range matchingWays {
-			mRef := mWay.WayRef()
-			if mRef == ref {
-				if w.Nodes.Len() > 1 && mWay.isValidConnection(matchNode, matchBearingNode, curvatureThreshold) {
-					candidates = append(candidates, mWay)
-				}
-			}
-		}
-
-		if len(candidates) > 0 {
-			bestWay := selectBestCandidate(candidates, w.Context())
-			isForward := bestWay.IsForwardFrom(matchNode)
-			start, end := bestWay.GetStartEnd(isForward)
-			return NextWayResult{
-				Way:           bestWay,
-				StartPosition: start,
-				EndPosition:   end,
-				IsForward:     isForward,
-			}, nil
-		}
-	}
-
-	if len(ref) > 0 {
-		refs := strings.Split(ref, ";")
-		candidates := []Way{}
-		for _, mWay := range matchingWays {
-			mRef := mWay.WayRef()
-			mRefs := strings.Split(mRef, ";")
-			hasMatch := false
-			for _, r := range refs {
-				for _, mr := range mRefs {
-					hasMatch = hasMatch || (strings.TrimSpace(r) == strings.TrimSpace(mr))
-				}
-			}
-			if hasMatch {
-				if w.Nodes.Len() > 1 && mWay.isValidConnection(matchNode, matchBearingNode, curvatureThreshold) {
-					candidates = append(candidates, mWay)
-				}
-			}
-		}
-
-		if len(candidates) > 0 {
-			bestWay := selectBestCandidate(candidates, w.Context())
-			isForward := bestWay.IsForwardFrom(matchNode)
-			start, end := bestWay.GetStartEnd(isForward)
-			return NextWayResult{
-				Way:           bestWay,
-				StartPosition: start,
-				EndPosition:   end,
-				IsForward:     isForward,
-			}, nil
-		}
-	}
-
-	validWays := []Way{}
-	for _, mWay := range matchingWays {
-		if w.Nodes.Len() > 1 && mWay.isValidConnection(matchNode, matchBearingNode, curvatureThreshold) {
-			validWays = append(validWays, mWay)
-		}
-	}
-
-	if len(validWays) > 0 {
-		bestWay := selectBestCandidate(validWays, w.Context())
-		nextIsForward := bestWay.IsForwardFrom(matchNode)
-		start, end := bestWay.GetStartEnd(nextIsForward)
-		return NextWayResult{
-			Way:           bestWay,
-			StartPosition: start,
-			EndPosition:   end,
-			IsForward:     nextIsForward,
-		}, nil
-	}
-
-	if len(matchingWays) > 0 {
-		nextIsForward := matchingWays[0].IsForwardFrom(matchNode)
-		start, end := matchingWays[0].GetStartEnd(nextIsForward)
-		return NextWayResult{
-			Way:           matchingWays[0],
-			StartPosition: start,
-			EndPosition:   end,
-			IsForward:     nextIsForward,
-		}, nil
-	}
-
-	return NextWayResult{StartPosition: matchNode}, nil
+	return 3
 }
 
 func selectBestCandidate(candidates []Way, context RoadContext) Way {

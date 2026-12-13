@@ -102,26 +102,8 @@ func DownloadFile(url string, destPath string) (err error) {
 		}
 	}()
 
-	resp, err := http.Get(url)
-	if err != nil {
-		return errors.Wrap(err, "could not download the file data")
-	}
-	defer closeDownloadResource(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		return errors.Errorf("download received bad status: %s", resp.Status)
-	}
-
-	written, err := io.Copy(out, resp.Body)
-	if err != nil {
-		return errors.Wrap(err, "could not write download data to file")
-	}
-	// ContentLength is -1 when the server doesn't declare one (chunked); only assert when known.
-	if resp.ContentLength >= 0 && written != resp.ContentLength {
-		return errors.Errorf("truncated download: got %d bytes, expected %d", written, resp.ContentLength)
-	}
-	if err = out.Sync(); err != nil {
-		return errors.Wrap(err, "could not fsync downloaded file")
+	if err = copyDownload(out, url); err != nil {
+		return err
 	}
 	err = out.Close()
 	out = nil
@@ -132,6 +114,28 @@ func DownloadFile(url string, destPath string) (err error) {
 	// Atomic publish: either the complete file appears at destPath, or nothing does.
 	if err = os.Rename(partPath, destPath); err != nil {
 		return errors.Wrap(err, "could not move downloaded file into place")
+	}
+	return nil
+}
+
+func copyDownload(out *os.File, url string) error {
+	resp, err := http.Get(url)
+	if err != nil {
+		return errors.Wrap(err, "could not download the file data")
+	}
+	defer closeDownloadResource(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return errors.Errorf("download received bad status: %s", resp.Status)
+	}
+	written, err := io.Copy(out, resp.Body)
+	if err != nil {
+		return errors.Wrap(err, "could not write download data to file")
+	}
+	if resp.ContentLength >= 0 && written != resp.ContentLength {
+		return errors.Errorf("truncated download: got %d bytes, expected %d", written, resp.ContentLength)
+	}
+	if err := out.Sync(); err != nil {
+		return errors.Wrap(err, "could not fsync downloaded file")
 	}
 	return nil
 }
@@ -269,36 +273,38 @@ func extractArchive(archivePath string) error {
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
-			break
+			return nil
 		}
 		if err != nil {
 			return errors.Wrap(err, "could not read archive entry")
 		}
-		if header == nil {
-			continue
-		}
-		target, err := safeJoin(base, header.Name)
-		if err != nil {
-			return err
-		}
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if _, statErr := os.Stat(target); statErr != nil {
-				if err := os.MkdirAll(target, 0o755); err != nil {
-					return errors.Wrap(err, "could not create directory from archive")
-				}
-			}
-		case tar.TypeReg:
-			// The parent dir may not exist if the archive omits explicit dir entries.
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return errors.Wrap(err, "could not create parent directory for archive entry")
-			}
-			if err := writeFileAtomic(target, os.FileMode(header.Mode), tr); err != nil {
+		if header != nil {
+			if err := extractEntry(base, header, tr); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+}
+
+func extractEntry(base string, header *tar.Header, tr *tar.Reader) error {
+	target, err := safeJoin(base, header.Name)
+	if err != nil {
+		return err
+	}
+	switch header.Typeflag {
+	case tar.TypeDir:
+		if _, err := os.Stat(target); err == nil {
+			return nil
+		}
+		return errors.Wrap(os.MkdirAll(target, 0o755), "could not create directory from archive")
+	case tar.TypeReg:
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return errors.Wrap(err, "could not create parent directory for archive entry")
+		}
+		return writeFileAtomic(target, os.FileMode(header.Mode), tr)
+	default:
+		return nil
+	}
 }
 
 type Bounds struct {
@@ -474,22 +480,7 @@ func (d *download) downloadLocation(location LocationData, locationName string) 
 // Each row is [latitude, first longitude, exclusive last longitude] on the archive grid.
 func (location LocationData) downloadRows() [][3]int {
 	minLat, minLon, maxLat, maxLon := adjustedBounds(location.BoundingBox)
-	valid := len(location.DownloadRows) > 0
-	for index, row := range location.DownloadRows {
-		if row[0] < minLat || row[0] >= maxLat || row[1] < minLon || row[2] > maxLon || row[1] >= row[2] ||
-			row[0]%GROUP_AREA_BOX_DEGREES != 0 || row[1]%GROUP_AREA_BOX_DEGREES != 0 || row[2]%GROUP_AREA_BOX_DEGREES != 0 {
-			valid = false
-			break
-		}
-		if index > 0 {
-			previous := location.DownloadRows[index-1]
-			if row[0] < previous[0] || (row[0] == previous[0] && row[1] < previous[2]) {
-				valid = false
-				break
-			}
-		}
-	}
-	if valid {
+	if location.validDownloadRows(minLat, minLon, maxLat, maxLon) {
 		return location.DownloadRows
 	}
 	var rows [][3]int
@@ -497,6 +488,28 @@ func (location LocationData) downloadRows() [][3]int {
 		rows = append(rows, [3]int{latitude, minLon, maxLon})
 	}
 	return rows
+}
+
+func (location LocationData) validDownloadRows(minLat, minLon, maxLat, maxLon int) bool {
+	if len(location.DownloadRows) == 0 {
+		return false
+	}
+	for index, row := range location.DownloadRows {
+		if !validDownloadRow(row, minLat, minLon, maxLat, maxLon) ||
+			(index > 0 && !orderedDownloadRow(row, location.DownloadRows[index-1])) {
+			return false
+		}
+	}
+	return true
+}
+
+func validDownloadRow(row [3]int, minLat, minLon, maxLat, maxLon int) bool {
+	return row[0] >= minLat && row[0] < maxLat && row[1] >= minLon && row[2] <= maxLon && row[1] < row[2] &&
+		row[0]%GROUP_AREA_BOX_DEGREES == 0 && row[1]%GROUP_AREA_BOX_DEGREES == 0 && row[2]%GROUP_AREA_BOX_DEGREES == 0
+}
+
+func orderedDownloadRow(row, previous [3]int) bool {
+	return row[0] >= previous[0] && (row[0] != previous[0] || row[1] >= previous[2])
 }
 
 func (location LocationData) countFiles() int {

@@ -40,7 +40,12 @@ func calcVisionCurveSpeed(model log.ModelDataV2, state *State) float32 {
 		}
 	}
 
-	maxCurve := maxLatA / (vEgo * vEgo)
+	vTarget := visionTargetSpeed(maxLatA / (vEgo * vEgo))
+	vTarget = float32(state.VisionCurveMA.Update(float64(vTarget)))
+	return vTarget
+}
+
+func visionTargetSpeed(maxCurve float32) float32 {
 	personality := ms.Settings.CurrentPersonality()
 	vTarget := float32(math.Sqrt(float64(personality.VisionCurveTargetLatA / maxCurve)))
 	if vTarget < personality.VisionCurveMinTargetV {
@@ -52,6 +57,5 @@ func calcVisionCurveSpeed(model log.ModelDataV2, state *State) float32 {
 	} else if vTarget > 90*ms.MPH_TO_MS {
 		vTarget = 90 * ms.MPH_TO_MS
 	}
-	vTarget = float32(state.VisionCurveMA.Update(float64(vTarget)))
 	return vTarget
 }

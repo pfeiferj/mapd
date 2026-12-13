@@ -358,6 +358,10 @@ func getPersonalitySettingsList(personality string) []list.Item {
 		p = &ms.Settings.Personalities.Aggressive
 	}
 
+	return append(timingSettings(p, jsonPrefix), curveAndLimitSettings(p, jsonPrefix)...)
+}
+
+func timingSettings(p *ms.PersonalitySettings, jsonPrefix string) []list.Item {
 	return []list.Item{
 		settingsItem{
 			title:       "Target Speed Jerk (m/s^3)",
@@ -404,6 +408,11 @@ func getPersonalitySettingsList(personality string) []list.Item {
 			jsonPath:    jsonPrefix + "speed_limit_decrease_target_speed_time_offset",
 			value:       func() string { return fmt.Sprintf("%f s", p.SpeedLimitDecreaseTargetSpeedTimeOffset) },
 		},
+	}
+}
+
+func curveAndLimitSettings(p *ms.PersonalitySettings, jsonPrefix string) []list.Item {
+	return []list.Item{
 		settingsItem{
 			title:       "Map Curve Target Lateral Acceleration (m/s^2)",
 			desc:        "The maximum lateral acceleration used in the Map Curve Control speed calculations",
@@ -588,135 +597,7 @@ func (m *settingsModel) showMenu(state settingsState) {
 func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		isMenuState := m.state == showSettingsMenu || m.state == showPersonalitiesMenu || m.state == showPersonalitySettings || m.state == showSubscribersMenu
-		enter := msg.Type == tea.KeyEnter && m.list.FilterState() != list.Filtering
-		switch {
-		case enter && isMenuState:
-			it := m.list.SelectedItem().(settingsItem)
-			m.selectedItem = it
-			prevState := m.state
-			m.state = it.state
-			switch m.state {
-			case settingsExit:
-				m.state = showSettingsMenu
-				mm.state = showMenu
-			case settingsInput:
-				m.returnAfterInput = prevState
-				if m.selectedItem.Type == Enable {
-					m.list.Title = m.selectedItem.Title()
-					m.list.SetItems(enableList)
-					m.list.ResetSelected()
-				}
-				if m.selectedItem.Type == Options {
-					m.list.Title = m.selectedItem.Title()
-					m.list.SetItems(m.selectedItem.options)
-					m.list.ResetSelected()
-				}
-				if m.selectedItem.Type == Bool {
-					m.list.Title = m.selectedItem.Title()
-					m.list.SetItems(boolList)
-					m.list.ResetSelected()
-				}
-				m.prompt = m.selectedItem.Title()
-				m.textInput.Reset()
-				m.textInput.Focus()
-			case saveSettings:
-				m.saveSettings(mm)
-			case defaultSettings:
-				sendInput(mm, custom.MapdInputType_loadDefaultSettings)
-
-				m.saveSettings(mm)
-			case recommendedSettings:
-				sendInput(mm, custom.MapdInputType_loadRecommendedSettings)
-
-				m.saveSettings(mm)
-			case unitsInput:
-				m.returnAfterInput = prevState
-				m.list.SetItems(unitsList)
-				m.list.Title = "Select Units"
-				m.list.ResetSelected()
-			case showPersonalitySettings:
-				m.selectedPersonality = strings.ToLower(it.title)
-				m.showMenu(m.state)
-			case showPersonalitiesMenu, showSubscribersMenu, showSettingsMenu:
-				m.showMenu(m.state)
-			}
-			return m, nil
-		case enter && m.state == unitsInput:
-			switch m.list.SelectedItem().(settingsItem).title {
-			case "m/s":
-				m.speedUnit = Ms
-			case "mph":
-				m.speedUnit = Mph
-			case "kph":
-				m.speedUnit = Kph
-			}
-			m.state = settingsInput
-			m.prompt = m.selectedItem.title
-			m.textInput.Reset()
-			m.textInput.Focus()
-		case enter && m.state == settingsInput:
-			msg, input := mm.pub.NewMessage(true)
-
-			input.SetType(m.selectedItem.MessageType)
-
-			if m.selectedItem.jsonPath != "" {
-				if err := input.SetJsonPath(m.selectedItem.jsonPath); err != nil {
-					panic(err)
-				}
-			}
-
-			result := m.textInput.Value()
-
-			switch m.selectedItem.Type {
-			case String:
-				err := input.SetStr(result)
-				if err != nil {
-					panic(err)
-				}
-			case Bool:
-				switch m.list.SelectedItem().(settingsItem).title {
-				case "Yes":
-					input.SetBool(true)
-				case "No":
-					input.SetBool(false)
-				}
-			case Float:
-				val, err := strconv.ParseFloat(result, 32)
-				if err != nil {
-					panic(err)
-				}
-				input.SetFloat(float32(val))
-			case Enable:
-				switch m.list.SelectedItem().(settingsItem).title {
-				case "Enable":
-					input.SetBool(true)
-				case "Disable":
-					input.SetBool(false)
-				}
-			case Options:
-				err := input.SetStr(m.list.SelectedItem().(settingsItem).title)
-				if err != nil {
-					panic(err)
-				}
-			case Speed:
-				val, err := strconv.ParseFloat(result, 32)
-				if err != nil {
-					panic(err)
-				}
-				switch m.speedUnit {
-				case Mph:
-					val *= ms.MPH_TO_MS
-				case Kph:
-					val *= ms.KPH_TO_MS
-				}
-				input.SetFloat(float32(val))
-			}
-			err := mm.pub.Send(msg)
-			if err != nil {
-				panic(err)
-			}
-			m.showMenu(m.returnAfterInput)
+		if msg.Type == tea.KeyEnter && m.list.FilterState() != list.Filtering && m.handleEnter(mm) {
 			return m, nil
 		}
 	case tea.WindowSizeMsg:
@@ -727,22 +608,153 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 	}
 
 	var cmd tea.Cmd
-	switch m.state {
-	case settingsInput:
-		switch m.selectedItem.Type {
-		case Enable:
-			m.list, cmd = m.list.Update(msg)
-		case Bool:
-			m.list, cmd = m.list.Update(msg)
-		case Options:
-			m.list, cmd = m.list.Update(msg)
-		default:
-			m.textInput, cmd = m.textInput.Update(msg)
-		}
-	default:
+	if m.state == settingsInput && m.selectedItem.Type != Enable && m.selectedItem.Type != Bool && m.selectedItem.Type != Options {
+		m.textInput, cmd = m.textInput.Update(msg)
+	} else {
 		m.list, cmd = m.list.Update(msg)
 	}
 	return m, cmd
+}
+
+func (m *settingsModel) handleEnter(mm *uiModel) bool {
+	switch m.state {
+	case showSettingsMenu, showPersonalitiesMenu, showPersonalitySettings, showSubscribersMenu:
+		m.selectSetting(mm)
+		return true
+	case settingsInput:
+		m.submitInput(mm)
+		return true
+	case unitsInput:
+		m.selectUnits()
+	}
+	return false
+}
+
+func (m *settingsModel) selectSetting(mm *uiModel) {
+	it := m.list.SelectedItem().(settingsItem)
+	m.selectedItem = it
+	prevState := m.state
+	m.state = it.state
+	switch m.state {
+	case settingsExit:
+		m.state = showSettingsMenu
+		mm.state = showMenu
+	case settingsInput:
+		m.returnAfterInput = prevState
+		m.beginInput()
+	case saveSettings:
+		m.saveSettings(mm)
+	case defaultSettings:
+		sendInput(mm, custom.MapdInputType_loadDefaultSettings)
+
+		m.saveSettings(mm)
+	case recommendedSettings:
+		sendInput(mm, custom.MapdInputType_loadRecommendedSettings)
+
+		m.saveSettings(mm)
+	case unitsInput:
+		m.returnAfterInput = prevState
+		m.list.SetItems(unitsList)
+		m.list.Title = "Select Units"
+		m.list.ResetSelected()
+	case showPersonalitySettings:
+		m.selectedPersonality = strings.ToLower(it.title)
+		m.showMenu(m.state)
+	case showPersonalitiesMenu, showSubscribersMenu, showSettingsMenu:
+		m.showMenu(m.state)
+	}
+}
+
+func (m *settingsModel) beginInput() {
+	if m.selectedItem.Type == Enable {
+		m.list.Title = m.selectedItem.Title()
+		m.list.SetItems(enableList)
+		m.list.ResetSelected()
+	}
+	if m.selectedItem.Type == Options {
+		m.list.Title = m.selectedItem.Title()
+		m.list.SetItems(m.selectedItem.options)
+		m.list.ResetSelected()
+	}
+	if m.selectedItem.Type == Bool {
+		m.list.Title = m.selectedItem.Title()
+		m.list.SetItems(boolList)
+		m.list.ResetSelected()
+	}
+	m.prompt = m.selectedItem.Title()
+	m.textInput.Reset()
+	m.textInput.Focus()
+}
+
+func (m *settingsModel) selectUnits() {
+	switch m.list.SelectedItem().(settingsItem).title {
+	case "m/s":
+		m.speedUnit = Ms
+	case "mph":
+		m.speedUnit = Mph
+	case "kph":
+		m.speedUnit = Kph
+	}
+	m.state = settingsInput
+	m.prompt = m.selectedItem.title
+	m.textInput.Reset()
+	m.textInput.Focus()
+}
+
+func (m *settingsModel) submitInput(mm *uiModel) {
+	msg, input := mm.pub.NewMessage(true)
+
+	input.SetType(m.selectedItem.MessageType)
+
+	if m.selectedItem.jsonPath != "" {
+		if err := input.SetJsonPath(m.selectedItem.jsonPath); err != nil {
+			panic(err)
+		}
+	}
+
+	m.setInputValue(input)
+	err := mm.pub.Send(msg)
+	if err != nil {
+		panic(err)
+	}
+	m.showMenu(m.returnAfterInput)
+}
+
+func (m *settingsModel) setInputValue(input custom.MapdIn) {
+	result := m.textInput.Value()
+
+	switch m.selectedItem.Type {
+	case String:
+		err := input.SetStr(result)
+		if err != nil {
+			panic(err)
+		}
+	case Bool, Enable:
+		m.setBooleanInput(input)
+	case Options:
+		if err := input.SetStr(m.list.SelectedItem().(settingsItem).title); err != nil {
+			panic(err)
+		}
+	case Speed, Float:
+		val, err := strconv.ParseFloat(result, 32)
+		if err != nil {
+			panic(err)
+		}
+		if m.selectedItem.Type == Speed {
+			val = m.speedInMeters(val)
+		}
+		input.SetFloat(float32(val))
+	}
+}
+
+func (m *settingsModel) speedInMeters(val float64) float64 {
+	switch m.speedUnit {
+	case Mph:
+		val *= ms.MPH_TO_MS
+	case Kph:
+		val *= ms.KPH_TO_MS
+	}
+	return val
 }
 
 func (m *settingsModel) saveSettings(mm *uiModel) {
@@ -791,4 +803,13 @@ func getSettingsModel() settingsModel {
 	m := settingsModel{list: list.New(settingsList, listDelegate, 0, 0), textInput: textinput.New()}
 	m.list.Title = "Mapd Settings"
 	return m
+}
+
+func (m *settingsModel) setBooleanInput(input custom.MapdIn) {
+	switch m.list.SelectedItem().(settingsItem).title {
+	case "Yes", "Enable":
+		input.SetBool(true)
+	case "No", "Disable":
+		input.SetBool(false)
+	}
 }

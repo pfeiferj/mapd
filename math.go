@@ -35,39 +35,28 @@ func wayNodesInTravelOrder(way *maps.Way, isForward bool) []m.Position {
 func GetStateCurvatures(state *State) ([]m.Curvature, error) {
 	positions := GetStatePath(state)
 
-	merge_or_split_nodes := []int{}
-	junction_idx := state.CurrentWay.Way.Nodes.Len() - 1
-	lastWay := state.CurrentWay.Way
-	for _, nextWay := range state.NextWays {
-		if lastWay.Lanes() < nextWay.Way.Lanes() || (lastWay.Lanes() > nextWay.Way.Lanes() && !lastWay.OneWay() && nextWay.Way.OneWay()) {
-			merge_or_split_nodes = append(merge_or_split_nodes, junction_idx)
-		}
-		junction_idx += nextWay.Way.Nodes.Len() - 1
-		lastWay = nextWay.Way
-	}
-
 	curvatures, err := GetCurvatures(positions)
 	if err != nil {
 		return []m.Curvature{}, errors.Wrap(err, "could not get curvatures from points")
 	}
 
 	// set the merge nodes to be straight to help balance out issues with map representation
-	for _, merge_or_split_node := range merge_or_split_nodes {
-		if merge_or_split_node >= 2 {
-			curvatures[merge_or_split_node-2].Curvature = 0.0015
-			curvatures[merge_or_split_node-1].Curvature = 0.0015
+	for _, junction := range laneTransitions(state) {
+		if junction >= 2 {
+			curvatures[junction-2].Curvature = 0.0015
+			curvatures[junction-1].Curvature = 0.0015
 		}
 		// also include nodes within 15 meters
-		for i := merge_or_split_node - 3; i >= 0; i-- {
+		for i := junction - 3; i >= 0; i-- {
 
-			if positions[merge_or_split_node].DistanceTo(positions[i]) > 15 {
+			if positions[junction].DistanceTo(positions[i]) > 15 {
 				break
 			}
 			curvatures[i].Curvature = 0.0015
 		}
 		// also include forward nodes within 15 meters
-		for i := merge_or_split_node; i < len(curvatures); i++ {
-			if positions[merge_or_split_node].DistanceTo(positions[i]) > 15 {
+		for i := junction; i < len(curvatures); i++ {
+			if positions[junction].DistanceTo(positions[i]) > 15 {
 				break
 			}
 			curvatures[i].Curvature = 0.0015
@@ -147,4 +136,19 @@ func GetCurvatures(positions []m.Position) (curvatures []m.Curvature, err error)
 	}
 
 	return curvatures, nil
+}
+
+func laneTransitions(state *State) []int {
+	junctions := []int{}
+	index := state.CurrentWay.Way.Nodes.Len() - 1
+	lastWay := state.CurrentWay.Way
+	for _, nextWay := range state.NextWays {
+		if lastWay.Lanes() < nextWay.Way.Lanes() || (lastWay.Lanes() > nextWay.Way.Lanes() && !lastWay.OneWay() && nextWay.Way.OneWay()) {
+			junctions = append(junctions, index)
+		}
+		index += nextWay.Way.Nodes.Len() - 1
+		lastWay = nextWay.Way
+	}
+
+	return junctions
 }

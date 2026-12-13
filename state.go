@@ -46,12 +46,7 @@ func (s *State) SuggestedSpeed() float32 {
 			suggestedSpeed = slSuggestedSpeed
 		}
 	}
-	if ms.Settings.VisionCurveSpeedControlEnabled && s.VisionCurveSpeed > 0 && (s.VisionCurveSpeed < suggestedSpeed || suggestedSpeed == 0) && (!ms.Settings.VisionCurveUseEnableSpeed || s.Car.EnableSpeedActive) {
-		suggestedSpeed = s.VisionCurveSpeed
-	}
-	if ms.Settings.MapCurveSpeedControlEnabled && s.MapCurveSpeed > 0 && (s.MapCurveSpeed < suggestedSpeed || suggestedSpeed == 0) && (!ms.Settings.MapCurveUseEnableSpeed || s.Car.EnableSpeedActive) {
-		suggestedSpeed = s.MapCurveSpeed
-	}
+	suggestedSpeed = s.applyCurveLimits(suggestedSpeed)
 	if suggestedSpeed < 0 {
 		suggestedSpeed = 0
 	}
@@ -131,4 +126,21 @@ func (s *State) Send() error {
 
 	s.Publisher.Publish(msg)
 	return nil
+}
+
+func applyCurveLimit(speed, limit float32) float32 {
+	if limit > 0 && (speed == 0 || limit < speed) {
+		return limit
+	}
+	return speed
+}
+
+func (s *State) applyCurveLimits(suggestedSpeed float32) float32 {
+	if ms.Settings.VisionCurveSpeedControlEnabled && (!ms.Settings.VisionCurveUseEnableSpeed || s.Car.EnableSpeedActive) {
+		suggestedSpeed = applyCurveLimit(suggestedSpeed, s.VisionCurveSpeed)
+	}
+	if ms.Settings.MapCurveSpeedControlEnabled && (!ms.Settings.MapCurveUseEnableSpeed || s.Car.EnableSpeedActive) {
+		suggestedSpeed = applyCurveLimit(suggestedSpeed, s.MapCurveSpeed)
+	}
+	return suggestedSpeed
 }
