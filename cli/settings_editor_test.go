@@ -73,7 +73,9 @@ func TestSettingsSpeedEditor(t *testing.T) {
 			}
 			m.textInput.SetValue(tc.text)
 			input := editorInput(t)
-			m.setInputValue(input)
+			if err := m.setInputValue(input); err != nil {
+				t.Fatal(err)
+			}
 			if got := input.Float(); !(math.Abs(float64(got)-tc.want) < 0.001) {
 				t.Errorf("%s %s encoded as %g m/s, want %g", tc.text, tc.unit, got, tc.want)
 			}
@@ -98,7 +100,9 @@ func TestSettingsBooleanChoices(t *testing.T) {
 					m.list.Select(i)
 					input := editorInput(t)
 					input.SetBool(!want)
-					m.setInputValue(input)
+					if err := m.setInputValue(input); err != nil {
+						t.Fatal(err)
+					}
 					if input.Bool() != want {
 						t.Errorf("%s should encode %t", title, want)
 					}
@@ -132,12 +136,9 @@ func TestSettingsInvalidNumber(t *testing.T) {
 			m.textInput.SetValue(text)
 			input := editorInput(t)
 			input.SetFloat(7)
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("invalid entry %q panicked: %v", text, r)
-				}
-			}()
-			m.setInputValue(input)
+			if err := m.setInputValue(input); err == nil {
+				t.Errorf("expected validation error for %q", text)
+			}
 			if got := input.Float(); got != 7 {
 				t.Errorf("invalid entry %q overwrote the existing value with %g", text, got)
 			}

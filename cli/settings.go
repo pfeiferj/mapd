@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -571,6 +572,7 @@ type settingsModel struct {
 	list                list.Model
 	state               settingsState
 	textInput           textinput.Model
+	inputErr            error
 	selectedItem        settingsItem
 	prompt              string
 	speedUnit           SpeedUnit
@@ -613,7 +615,11 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 
 	var cmd tea.Cmd
 	if m.state == settingsInput && m.selectedItem.Type != Enable && m.selectedItem.Type != Bool && m.selectedItem.Type != Options {
+		previous := m.textInput.Value()
 		m.textInput, cmd = m.textInput.Update(msg)
+		if m.textInput.Value() != previous {
+			m.inputErr = nil
+		}
 	} else {
 		m.list, cmd = m.list.Update(msg)
 	}
@@ -716,7 +722,10 @@ func (m *settingsModel) submitInput(mm *uiModel) {
 		}
 	}
 
-	m.setInputValue(input)
+	m.inputErr = m.setInputValue(input)
+	if m.inputErr != nil {
+		return
+	}
 	err := mm.pub.Send(msg)
 	if err != nil {
 		panic(err)
@@ -724,7 +733,7 @@ func (m *settingsModel) submitInput(mm *uiModel) {
 	m.showMenu(m.returnAfterInput)
 }
 
-func (m *settingsModel) setInputValue(input custom.MapdIn) {
+func (m *settingsModel) setInputValue(input custom.MapdIn) error {
 	result := m.textInput.Value()
 
 	switch m.selectedItem.Type {
@@ -741,14 +750,15 @@ func (m *settingsModel) setInputValue(input custom.MapdIn) {
 		}
 	case Speed, Float:
 		val, err := strconv.ParseFloat(result, 32)
-		if err != nil {
-			panic(err)
+		if err != nil || math.IsNaN(val) || math.IsInf(val, 0) {
+			return fmt.Errorf("enter a finite number, such as 12.5")
 		}
 		if m.selectedItem.Type == Speed {
 			val = m.speedInMeters(val)
 		}
 		input.SetFloat(float32(val))
 	}
+	return nil
 }
 
 func (m *settingsModel) speedInMeters(val float64) float64 {
@@ -790,11 +800,15 @@ func (m settingsModel) View() string {
 		case Options:
 			return docStyle.Render(m.list.View())
 		default:
+			help := "(esc to quit)"
+			if m.inputErr != nil {
+				help = m.inputErr.Error() + "\n" + help
+			}
 			return docStyle.Render(fmt.Sprintf(
 				"%s\n\n%s\n\n%s",
 				m.prompt,
 				m.textInput.View(),
-				"(esc to quit)",
+				help,
 			) + "\n")
 		}
 	default:
