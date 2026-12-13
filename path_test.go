@@ -54,11 +54,28 @@ func TestTravelPath(t *testing.T) {
 }
 
 func TestTargetHistory(t *testing.T) {
-	p := m.NewPosition(1, 2)
-	prev := []Velocity{{Pos: p, TriggerDistance: 3}, {Pos: p, TriggerDistance: 5}}
-	got := GetTargetVelocities([]m.Curvature{{Pos: p, Curvature: .02}, {}}, prev, 2)
-	if got[0].Velocity != 10 || got[0].TriggerDistance != 5 || got[1] != (Velocity{}) {
-		t.Fatal(got)
+	for _, n := range []int{2, 250} {
+		p := m.NewPosition(1, 2)
+		prev := []Velocity{{Pos: p, TriggerDistance: 3}, {Pos: p, TriggerDistance: 5}}
+		s := State{TargetVelocities: append(make([]Velocity, n-2), prev...)}
+		curves := make([]m.Curvature, n)
+		curves[0] = m.Curvature{Pos: p, Curvature: .02}
+		got := s.targetVelocities(curves, 2)
+		if got[0].Velocity != 10 || got[0].TriggerDistance != 5 || got[1] != (Velocity{}) {
+			t.Fatal(got)
+		}
+		s.TargetVelocities[n-1].TriggerDistance = 0
+		if got := s.targetVelocities(curves, 2); got[0].TriggerDistance != 0 {
+			t.Fatal(got)
+		}
+		s.TargetVelocities[n-1] = Velocity{}
+		if got := s.targetVelocities(curves, 2); got[0].TriggerDistance != 3 {
+			t.Fatal(got)
+		}
+		clear(s.TargetVelocities)
+		if got := s.targetVelocities(curves, 2); got[0].TriggerDistance != 0 {
+			t.Fatal(got)
+		}
 	}
 }
 
@@ -89,8 +106,9 @@ func BenchmarkTargetVelocities(b *testing.B) {
 				curves[i] = m.Curvature{Pos: p, Curvature: .02}
 				prev[i] = Velocity{Pos: p, TriggerDistance: float32(i)}
 			}
+			s := State{TargetVelocities: prev}
 			for b.Loop() {
-				GetTargetVelocities(curves, prev, 2)
+				s.targetVelocities(curves, 2)
 			}
 		})
 	}

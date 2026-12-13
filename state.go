@@ -22,6 +22,7 @@ type State struct {
 	Position                  m.Position
 	Curvatures                []m.Curvature
 	TargetVelocities          []Velocity
+	triggerDistances          map[m.Position]float32
 	DistanceSinceLastPosition float32
 	VisionCurveSpeed          float32
 	MapCurveSpeed             float32

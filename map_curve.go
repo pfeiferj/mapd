@@ -136,22 +136,48 @@ type Velocity struct {
 	TriggerDistance float32
 }
 
-func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity, targetLatA float64) (velocities []Velocity) {
-	velocities = make([]Velocity, len(curvatures))
+func (s *State) targetVelocities(curvatures []m.Curvature, targetLatA float64) []Velocity {
+	// For short lists, the backward scan costs less than hashing both lists.
+	const scanLimit = 128
+	indexed := len(s.TargetVelocities) > scanLimit && len(curvatures) > scanLimit
+	if indexed {
+		s.indexTriggerDistances()
+	}
+	velocities := make([]Velocity, len(curvatures))
 	for i, curv := range curvatures {
 		if curv.Curvature == 0 {
 			continue
 		}
-		velocities[i].Velocity = math.Sqrt(targetLatA / curv.Curvature)
-		velocities[i].Pos = curv.Pos
-		// A repeated position inherits the last matching trigger distance.
-		for j := len(previousTargets) - 1; j >= 0; j-- {
-			t := &previousTargets[j]
-			if velocities[i].Pos.Equals(t.Pos) {
-				velocities[i].TriggerDistance = t.TriggerDistance
+		v := &velocities[i]
+		v.Velocity = math.Sqrt(targetLatA / curv.Curvature)
+		v.Pos = curv.Pos
+		if indexed {
+			v.TriggerDistance = s.triggerDistances[curv.Pos]
+			continue
+		}
+		for j := len(s.TargetVelocities) - 1; j >= 0; j-- {
+			t := &s.TargetVelocities[j]
+			if curv.Pos.Equals(t.Pos) {
+				v.TriggerDistance = t.TriggerDistance
 				break
 			}
 		}
 	}
 	return velocities
+}
+
+func (s *State) indexTriggerDistances() {
+	clear(s.triggerDistances)
+	// Only active triggers need storage. A later zero cancels an earlier
+	// trigger at the same position, matching the old backward search.
+	for _, t := range s.TargetVelocities {
+		if t.TriggerDistance == 0 {
+			delete(s.triggerDistances, t.Pos)
+			continue
+		}
+		if s.triggerDistances == nil {
+			s.triggerDistances = make(map[m.Position]float32)
+		}
+		s.triggerDistances[t.Pos] = t.TriggerDistance
+	}
 }

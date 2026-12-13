@@ -123,7 +123,7 @@ func (state *State) updatePosition(location log.GpsLocationData, lastMapLoadAtte
 	if err != nil {
 		slog.Debug("could not get curvatures from current state", "error", err)
 	}
-	state.TargetVelocities = GetTargetVelocities(state.Curvatures, state.TargetVelocities, float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA))
+	state.TargetVelocities = state.targetVelocities(state.Curvatures, float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA))
 }
 
 func publishUpdates(state *State, extendedState *ExtendedState) {
