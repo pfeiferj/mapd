@@ -1,31 +1,27 @@
 package main
 
-import m "pfeifer.dev/mapd/math"
+import (
+	"pfeifer.dev/mapd/maps"
+	m "pfeifer.dev/mapd/math"
+)
 
-// the current way's nodes followed by each next way's, in the direction of
-// travel, with each junction node listed once
-func GetStatePath(state *State) []m.Position {
-	positions := state.CurrentWay.Way.NodesInTravelOrder(state.CurrentWay.OnWay.IsForward)
-	for _, nextWay := range state.NextWays {
-		nodes := nextWay.Way.NodesInTravelOrder(nextWay.IsForward)
-		if len(nodes) > 0 {
-			positions = append(positions, nodes[1:]...)
-		}
-	}
-	return positions
+type Path struct {
+	Positions       []m.Position
+	LaneTransitions []int
 }
 
-func laneTransitions(state *State) []int {
-	junctions := []int{}
-	index := state.CurrentWay.Way.Nodes.Len() - 1
-	lastWay := state.CurrentWay.Way
-	for _, nextWay := range state.NextWays {
-		if lastWay.Lanes() < nextWay.Way.Lanes() || (lastWay.Lanes() > nextWay.Way.Lanes() && !lastWay.OneWay() && nextWay.Way.OneWay()) {
-			junctions = append(junctions, index)
+// Update reuses both buffers. Readers must finish before the next GPS update.
+func (p *Path) Update(current *CurrentWay, next []maps.NextWayResult) {
+	last := &current.Way
+	p.Positions = last.AppendNodesInTravelOrder(p.Positions[:0], current.OnWay.IsForward, false)
+	p.LaneTransitions = p.LaneTransitions[:0]
+	for i := range next {
+		way := &next[i].Way
+		from, to := last.Lanes(), way.Lanes()
+		if from < to || (from > to && !last.OneWay() && way.OneWay()) {
+			p.LaneTransitions = append(p.LaneTransitions, len(p.Positions)-1)
 		}
-		index += nextWay.Way.Nodes.Len() - 1
-		lastWay = nextWay.Way
+		p.Positions = way.AppendNodesInTravelOrder(p.Positions, next[i].IsForward, true)
+		last = way
 	}
-
-	return junctions
 }

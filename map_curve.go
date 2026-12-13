@@ -92,8 +92,8 @@ func curveTriggerDistance(s *State, tv *Velocity) float32 {
 	return triggerDistance
 }
 
-func GetStateCurvatures(state *State) ([]m.Curvature, error) {
-	positions := GetStatePath(state)
+func GetMapCurvatures(path Path) ([]m.Curvature, error) {
+	positions := path.Positions
 
 	curvatures, err := m.CalculateCurvatures(positions)
 	if err != nil {
@@ -101,7 +101,7 @@ func GetStateCurvatures(state *State) ([]m.Curvature, error) {
 	}
 
 	// set the merge nodes to be straight to help balance out issues with map representation
-	for _, junction := range laneTransitions(state) {
+	for _, junction := range path.LaneTransitions {
 		if junction >= 2 {
 			curvatures[junction-2].Curvature = 0.0015
 			curvatures[junction-1].Curvature = 0.0015
@@ -136,17 +136,20 @@ type Velocity struct {
 	TriggerDistance float32
 }
 
-func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity) (velocities []Velocity) {
+func GetTargetVelocities(curvatures []m.Curvature, previousTargets []Velocity, targetLatA float64) (velocities []Velocity) {
 	velocities = make([]Velocity, len(curvatures))
 	for i, curv := range curvatures {
 		if curv.Curvature == 0 {
 			continue
 		}
-		velocities[i].Velocity = math.Pow(float64(ms.Settings.CurrentPersonality().MapCurveTargetLatA)/curv.Curvature, 1.0/2)
+		velocities[i].Velocity = math.Sqrt(targetLatA / curv.Curvature)
 		velocities[i].Pos = curv.Pos
-		for _, t := range previousTargets {
+		// A repeated position inherits the last matching trigger distance.
+		for j := len(previousTargets) - 1; j >= 0; j-- {
+			t := &previousTargets[j]
 			if velocities[i].Pos.Equals(t.Pos) {
 				velocities[i].TriggerDistance = t.TriggerDistance
+				break
 			}
 		}
 	}

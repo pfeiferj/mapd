@@ -48,7 +48,7 @@ func (s *ExtendedState) setPosition(out custom.MapdExtendedOut) error {
 }
 
 func (s *ExtendedState) setPath(out custom.MapdExtendedOut) {
-	positions := GetStatePath(s.state)
+	positions := s.state.Path.Positions
 	path, err := out.NewPath(int32(len(positions)))
 	if err != nil {
 		slog.Warn("failed to create path in extended state")

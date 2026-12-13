@@ -18,6 +18,7 @@ type State struct {
 	CurrentWay                CurrentWay
 	SpeedLimit                SpeedLimitState
 	NextWays                  []maps.NextWayResult
+	Path                      Path
 	Position                  m.Position
 	Curvatures                []m.Curvature
 	TargetVelocities          []Velocity
