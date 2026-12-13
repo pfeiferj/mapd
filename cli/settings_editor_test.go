@@ -92,27 +92,29 @@ func TestSettingsBooleanChoices(t *testing.T) {
 		m := getSettingsModel()
 		m.selectedItem = settingsItem{Type: tc.kind, value: func() string { return "" }}
 		m.beginInput()
-		for title, want := range map[string]bool{tc.yes: true, tc.no: false} {
-			found := false
-			for i, option := range m.list.Items() {
-				if option.FilterValue() == title {
-					found = true
-					m.list.Select(i)
-					input := editorInput(t)
-					input.SetBool(!want)
-					if err := m.setInputValue(input); err != nil {
-						t.Fatal(err)
-					}
-					if input.Bool() != want {
-						t.Errorf("%s should encode %t", title, want)
-					}
-				}
-			}
-			if !found {
-				t.Errorf("missing choice %s", title)
-			}
-		}
+		checkBooleanChoice(t, &m, tc.yes, true)
+		checkBooleanChoice(t, &m, tc.no, false)
 	}
+}
+
+func checkBooleanChoice(t *testing.T, m *settingsModel, title string, want bool) {
+	t.Helper()
+	for i, option := range m.list.Items() {
+		if option.FilterValue() != title {
+			continue
+		}
+		m.list.Select(i)
+		input := editorInput(t)
+		input.SetBool(!want)
+		if err := m.setInputValue(input); err != nil {
+			t.Fatal(err)
+		}
+		if input.Bool() != want {
+			t.Errorf("%s should encode %t", title, want)
+		}
+		return
+	}
+	t.Errorf("missing choice %s", title)
 }
 
 func TestSettingsQuitDuringEdit(t *testing.T) {

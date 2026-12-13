@@ -36,6 +36,15 @@ func TestMigrateLegacySettings(t *testing.T) {
 	if s.SettingsVersion != SettingsVersion || !s.MapCurveSpeedControlEnabled || !s.SpeedLimitControlEnabled || s.DefaultLaneWidth != 3.25 {
 		t.Errorf("unexpected top-level settings: %s", data)
 	}
+	checkLegacyPreferences(t, &s)
+	again, err := migrateSettings(data)
+	if err != nil || !bytes.Equal(data, again) {
+		t.Errorf("second migration changed settings: %s, err=%v", again, err)
+	}
+}
+
+func checkLegacyPreferences(t *testing.T, s *MapdSettings) {
+	t.Helper()
 	if s.LogSettings.LogLevel != "debug" || !s.LogSettings.LogJSON {
 		t.Errorf("logger = %+v", s.LogSettings)
 	}
@@ -62,10 +71,6 @@ func TestMigrateLegacySettings(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: got %+v, want %+v", name, got, want)
 		}
-	}
-	again, err := migrateSettings(data)
-	if err != nil || !bytes.Equal(data, again) {
-		t.Errorf("second migration changed settings: %s, err=%v", again, err)
 	}
 }
 

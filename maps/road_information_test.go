@@ -36,18 +36,17 @@ func roadRecord(t *testing.T, id int64, name, ref string, points ...m.Position) 
 	for i, p := range points {
 		nodes.At(i).SetLatitude(p.Lat())
 		nodes.At(i).SetLongitude(p.Lon())
-		if i == 0 || p.Lat() < road.MinLat() {
+		if i == 0 {
 			road.SetMinLat(p.Lat())
-		}
-		if i == 0 || p.Lat() > road.MaxLat() {
 			road.SetMaxLat(p.Lat())
-		}
-		if i == 0 || p.Lon() < road.MinLon() {
 			road.SetMinLon(p.Lon())
-		}
-		if i == 0 || p.Lon() > road.MaxLon() {
 			road.SetMaxLon(p.Lon())
+			continue
 		}
+		road.SetMinLat(min(road.MinLat(), p.Lat()))
+		road.SetMaxLat(max(road.MaxLat(), p.Lat()))
+		road.SetMinLon(min(road.MinLon(), p.Lon()))
+		road.SetMaxLon(max(road.MaxLon(), p.Lon()))
 	}
 	return road
 }

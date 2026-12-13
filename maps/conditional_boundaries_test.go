@@ -14,8 +14,16 @@ func TestConditionalWeekRollover(t *testing.T) {
 		minute int
 		want   float64
 	}{
-		{-31, 0}, {-30, 10}, {-1, 10}, {0, 10}, {9, 10},
-		{10, 5}, {14, 5}, {15, 10}, {29, 10}, {30, 20},
+		{-31, 0},
+		{-30, 10},
+		{-1, 10},
+		{0, 10},
+		{9, 10},
+		{10, 5},
+		{14, 5},
+		{15, 10},
+		{29, 10},
+		{30, 20},
 	} {
 		at := midnight.Add(time.Duration(tc.minute) * time.Minute)
 		if got := ConditionalSpeedAt(rules, at); !(math.Abs(got-tc.want) < 1e-4) {

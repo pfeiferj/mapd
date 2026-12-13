@@ -50,6 +50,16 @@ func selectionTile(ways ...maps.Way) *maps.Offline {
 	return tile
 }
 
+func requireSelection(t *testing.T, got CurrentWay, err error, strategy custom.WaySelectionType, id int64) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SelectionType != strategy || got.Way.ID() != id {
+		t.Fatalf("got %v road %d, want %v road %d", got.SelectionType, got.Way.ID(), strategy, id)
+	}
+}
+
 func TestCurrentWayTransition(t *testing.T) {
 	west, junction, east := m.NewPosition(40, -0.001), m.NewPosition(40, 0), m.NewPosition(40, 0.001)
 	current := CurrentWay{Way: selectionRoad(t, 1, west, junction), ConfidenceCounter: 4, LastChangeTime: time.Unix(100, 0)}
@@ -59,17 +69,13 @@ func TestCurrentWayTransition(t *testing.T) {
 	tile := selectionTile(cross, current.Way)
 	fix := selectionFix(t, 40, -0.00005, 90)
 	got, err := GetCurrentWay(current, predicted, tile, fix)
-	if err != nil || got.SelectionType != custom.WaySelectionType_current || got.Way.ID() != 1 {
-		t.Fatalf("approaching junction: %v, %v", got.SelectionType, err)
-	}
+	requireSelection(t, got, err, custom.WaySelectionType_current, 1)
 	if got.ConfidenceCounter != 5 || got.LastChangeTime != current.LastChangeTime {
 		t.Error("staying on the road should increase confidence without changing the transition time")
 	}
 	fix.SetLongitude(0)
 	got, err = GetCurrentWay(got, predicted, tile, fix)
-	if err != nil || got.SelectionType != custom.WaySelectionType_predicted || got.Way.ID() != 2 {
-		t.Fatalf("at junction: %v, %v", got.SelectionType, err)
-	}
+	requireSelection(t, got, err, custom.WaySelectionType_predicted, 2)
 	if got.ConfidenceCounter != 1 || !got.LastChangeTime.After(current.LastChangeTime) || got.StartPosition != junction || got.EndPosition != east {
 		t.Error("expected fresh tracking state and eastbound endpoints")
 	}
@@ -133,9 +139,7 @@ func TestCurrentWayGPSDrift(t *testing.T) {
 	current := CurrentWay{Way: road, ConfidenceCounter: 4, StableDistance: 2, LastChangeTime: time.Unix(100, 0)}
 	fix := selectionFix(t, 40.00014, 0, 90) // About 16 m off center, inside the extended 24 m tolerance.
 	got, err := GetCurrentWay(current, nil, selectionTile(road), fix)
-	if err != nil || got.SelectionType != custom.WaySelectionType_extended || got.Way.ID() != 1 {
-		t.Fatalf("expected extended match: %v, %v", got.SelectionType, err)
-	}
+	requireSelection(t, got, err, custom.WaySelectionType_extended, 1)
 	if got.ConfidenceCounter != 4 || got.LastChangeTime != current.LastChangeTime || got.StableDistance != 2 || !(got.Distance.Distance > 15 && got.Distance.Distance < 16) {
 		t.Error("drift should update measured distance but preserve stable tracking state")
 	}

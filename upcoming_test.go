@@ -37,10 +37,17 @@ func TestUpcomingRoadChanges(t *testing.T) {
 		{Way: second, IsForward: false, StartPosition: start},
 	}
 	s.DistanceSinceLastPosition = 5
+	checkUpcomingChanges(t, &s, start)
+	checkUpcomingDrift(t, &s)
+	checkUpcomingReset(t, &s)
+}
+
+func checkUpcomingChanges(t *testing.T, s *State, start m.Position) {
+	t.Helper()
 	limit := &s.SpeedLimit.NextLimit
-	limit.Update(&s)
-	s.NextHazard.Update(&s)
-	s.NextAdvisorySpeed.Update(&s)
+	limit.Update(s)
+	s.NextHazard.Update(s)
+	s.NextAdvisorySpeed.Update(s)
 	if limit.Value != 12 || s.NextHazard.Value != "dip" || s.NextAdvisorySpeed.Value != 10 {
 		t.Fatalf("next limit, hazard, advisory = %v, %q, %v", limit.Value, s.NextHazard.Value, s.NextAdvisorySpeed.Value)
 	}
@@ -48,21 +55,31 @@ func TestUpcomingRoadChanges(t *testing.T) {
 	if limit.Position != start || !(limit.Distance > 20 && limit.Distance < 21) || limit.RawDistance != limit.Distance {
 		t.Fatalf("change at %v, distance %v (raw %v)", limit.Position, limit.Distance, limit.RawDistance)
 	}
+}
+
+func checkUpcomingDrift(t *testing.T, s *State) {
+	t.Helper()
+	limit := &s.SpeedLimit.NextLimit
 	previous := limit.Distance
 	limit.TriggerDistance = 30
 	s.DistanceSinceLastPosition = 0
-	limit.Update(&s)
+	limit.Update(s)
 	if limit.Distance != previous || limit.RawDistance <= previous || limit.TriggerDistance != 30 {
 		t.Errorf("small GPS regression: distance %v, raw %v, trigger %v", limit.Distance, limit.RawDistance, limit.TriggerDistance)
 	}
+}
+
+func checkUpcomingReset(t *testing.T, s *State) {
+	t.Helper()
+	limit := &s.SpeedLimit.NextLimit
 	s.NextWays = s.NextWays[:1]
-	limit.Update(&s)
+	limit.Update(s)
 	if limit.Value != 0 || limit.Position != (m.Position{}) || limit.Distance != 0 || limit.RawDistance != 0 || limit.TriggerDistance != 0 {
 		t.Error("stale speed change retained after reroute")
 	}
 	s.NextWays = nil
-	s.NextHazard.Update(&s)
-	s.NextAdvisorySpeed.Update(&s)
+	s.NextHazard.Update(s)
+	s.NextAdvisorySpeed.Update(s)
 	if s.NextHazard.Value != "" || s.NextAdvisorySpeed.Value != 0 {
 		t.Error("stale hazard or advisory retained after losing route")
 	}

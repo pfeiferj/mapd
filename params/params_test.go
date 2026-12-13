@@ -35,6 +35,11 @@ func TestParamLifecycle(t *testing.T) {
 			t.Fatalf("read %x, err=%v, want %x", got, err, want)
 		}
 	}
+	checkRepeatedRemoval(t, path)
+}
+
+func checkRepeatedRemoval(t *testing.T, path string) {
+	t.Helper()
 	for range 2 {
 		if err := RemoveParam(path); err != nil {
 			t.Fatal(err)
@@ -54,7 +59,11 @@ func TestPutParamPreservesOpenReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
+	t.Cleanup(func() {
+		if err := reader.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := PutParam(path, []byte("new")); err != nil {
 		t.Fatal(err)
 	}

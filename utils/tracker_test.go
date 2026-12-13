@@ -23,18 +23,22 @@ func TestFloat32Tracker(t *testing.T) {
 		if !tracker.Update(15) || tracker.Value != 15 || tracker.LastValue != 12 || tracker.UpdatedTime != time.Now() {
 			t.Errorf("expected previous valid reading of 12, got %+v", tracker)
 		}
-		tracker.AllowNullLastValue = true
-		tracker.Update(0)
-		tracker.Update(20)
-		if tracker.LastValue != 0 {
-			t.Error("zero not retained when allowed")
-		}
-		tracker.Update(float32(math.NaN()))
-		tracker.Update(25)
-		if !math.IsNaN(float64(tracker.LastValue)) {
-			t.Error("NaN not retained when allowed")
-		}
 	})
+}
+
+func TestFloat32TrackerAllowsNullHistory(t *testing.T) {
+	tracker := Float32Tracker{AllowNullLastValue: true}
+	tracker.Update(15)
+	tracker.Update(0)
+	tracker.Update(20)
+	if tracker.LastValue != 0 {
+		t.Error("zero not retained when allowed")
+	}
+	tracker.Update(float32(math.NaN()))
+	tracker.Update(25)
+	if !math.IsNaN(float64(tracker.LastValue)) {
+		t.Error("NaN not retained when allowed")
+	}
 }
 
 func TestUpdateTrackerIntervals(t *testing.T) {

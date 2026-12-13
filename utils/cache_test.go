@@ -12,7 +12,8 @@ func TestCurryCachesZero(t *testing.T) {
 		calls++
 		return 0
 	}
-	if cache.Value(load) != 0 || cache.Value(load) != 0 || calls != 1 {
+	first, second := cache.Value(load), cache.Value(load)
+	if first != 0 || second != 0 || calls != 1 {
 		t.Fatalf("zero result should be cached, got %d loads", calls)
 	}
 	cache.Set(7)
