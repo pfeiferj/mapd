@@ -110,25 +110,23 @@ func GetMapCurvatures(path Path) ([]m.Curvature, error) {
 }
 
 func correctLaneTransitions(path Path, curvatures []m.Curvature) {
-	// Curvature i is centered on path position i+1, not position i.
+	const radiusMeters = 15
+	const mergeCurvature = 0.0015
 	for _, junction := range path.LaneTransitions {
-		if junction >= 2 {
-			curvatures[junction-2].Curvature = 0.0015
-			curvatures[junction-1].Curvature = 0.0015
-		}
-		// also include nodes within 15 meters
-		for i := junction - 3; i >= 0; i-- {
-			if path.Positions[junction].DistanceTo(curvatures[i].Pos) > 15 {
+		pos := path.Positions[junction]
+		// Curvature i is centered on path position i+1. Include the junction
+		// in the backward scan and start the forward scan one sample later.
+		for i := junction - 1; i >= 0; i-- {
+			if pos.DistanceTo(curvatures[i].Pos) > radiusMeters {
 				break
 			}
-			curvatures[i].Curvature = 0.0015
+			curvatures[i].Curvature = mergeCurvature
 		}
-		// also include forward nodes within 15 meters
 		for i := junction; i < len(curvatures); i++ {
-			if path.Positions[junction].DistanceTo(curvatures[i].Pos) > 15 {
+			if pos.DistanceTo(curvatures[i].Pos) > radiusMeters {
 				break
 			}
-			curvatures[i].Curvature = 0.0015
+			curvatures[i].Curvature = mergeCurvature
 		}
 	}
 }

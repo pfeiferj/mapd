@@ -23,9 +23,10 @@ func TestCorrectLaneTransitions(t *testing.T) {
 		corrected []int
 	}{
 		{"uneven spacing", []int{-60, -35, -12, -5, 0, 8, 40, 65, 90}, 4, []int{-12, -5, 0, 8}},
-		{"first interior junction", []int{-30, 0, 8, 40, 60}, 1, []int{8}},
+		{"first interior junction", []int{-30, 0, 8, 40, 60}, 1, []int{0, 8}},
 		{"last interior junction", []int{-60, -12, -5, 0, 30}, 3, []int{-12, -5, 0}},
-		{"distant predecessor", []int{-60, -40, 0, 30, 60}, 2, []int{-40, 0}},
+		{"distant predecessor", []int{-60, -40, 0, 30, 60}, 2, []int{0}},
+		{"symmetric cutoff", []int{-30, -16, -14, 0, 14, 16, 30}, 3, []int{-14, 0, 14}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := straightPath(tc.meters, tc.junction)
