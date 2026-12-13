@@ -86,6 +86,14 @@ func splitOutsideParens(s string, sep byte) []string {
 	return append(parts, s[start:])
 }
 
+func trimCondition(raw string) string {
+	condition := strings.TrimSpace(raw)
+	if strings.HasPrefix(condition, "(") && strings.HasSuffix(condition, ")") {
+		return strings.TrimSpace(condition[1 : len(condition)-1])
+	}
+	return condition
+}
+
 func parseConditionalRule(part string) (ConditionalSpeedRule, bool) {
 	rule := ConditionalSpeedRule{Days: AllDays}
 	valueCondition := strings.SplitN(part, "@", 2)
@@ -96,9 +104,7 @@ func parseConditionalRule(part string) (ConditionalSpeedRule, bool) {
 	if rule.Speed <= 0 {
 		return rule, false
 	}
-	condition := strings.TrimSpace(valueCondition[1])
-	condition = strings.TrimPrefix(condition, "(")
-	condition = strings.TrimSuffix(condition, ")")
+	condition := trimCondition(valueCondition[1])
 	// a ";" inside the parentheses adds a sub-condition like "PH off" that we
 	// can't evaluate, so the whole rule is dropped
 	if condition == "" || strings.ContainsAny(condition, ";()") {

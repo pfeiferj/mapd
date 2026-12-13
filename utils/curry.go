@@ -11,8 +11,8 @@ func (c *Curry[T]) Value(setter func() T) T {
 	if c.set {
 		return c.val
 	}
-	c.set = true
 	c.val = setter()
+	c.set = true
 	return c.val
 }
 

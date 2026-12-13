@@ -14,8 +14,12 @@ type LinePosition struct {
 // NearestPosition projects pos onto the segment, clamping to its endpoints.
 func (l *Line) NearestPosition(pos Position) LinePosition {
 	AB := l.End.Subtract(l.Start)
+	lengthSquared := AB.Dot(AB)
+	if lengthSquared == 0 {
+		return LinePosition{Pos: l.Start, T: 0}
+	}
 	AP := pos.Subtract(l.Start)
-	t := AP.Dot(AB) / AB.Dot(AB)
+	t := AP.Dot(AB) / lengthSquared
 
 	t = max(0, min(1, t))
 	closest := l.Start.Add(AB.Scale(t))
