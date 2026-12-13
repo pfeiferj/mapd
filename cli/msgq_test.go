@@ -24,8 +24,8 @@ func TestMsgqQueueSizeFlag(t *testing.T) {
 		{name: "flag over environment", env: "31", args: []string{"--msgq-queue-size", "63"}, want: 63},
 		{name: "environment auto", env: "0", want: 0},
 		{name: "flag auto", env: "31", args: []string{"--msgq-queue-size=0"}, want: 0},
-		{name: "interactive", env: "31", args: []string{"interactive"}, want: 31},
-		{name: "interactive flag", args: []string{"interactive", "--msgq-queue-size=63"}, want: 63},
+		{name: interactiveCommand, env: "31", args: []string{interactiveCommand}, want: 31},
+		{name: "interactive flag", args: []string{interactiveCommand, "--msgq-queue-size=63"}, want: 63},
 		{name: "negative flag", args: []string{"--msgq-queue-size=-1"}, wantErr: true},
 		{name: "negative environment", env: "-1", wantErr: true},
 		{name: "invalid environment", env: "bad", wantErr: true},
@@ -45,7 +45,7 @@ func TestMsgqQueueSizeFlag(t *testing.T) {
 				Flags:    []cli.Flag{msgqQueueSizeFlag()},
 				Before:   configureMsgqQueueSize,
 				Action:   action,
-				Commands: []*cli.Command{{Name: "interactive", Action: action}},
+				Commands: []*cli.Command{{Name: interactiveCommand, Action: action}},
 			}
 			err := cmd.Run(context.Background(), append([]string{"mapd"}, tc.args...))
 			if (err != nil) != tc.wantErr {

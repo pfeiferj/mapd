@@ -5,6 +5,12 @@ import (
 	"time"
 )
 
+const (
+	schoolZoneRule = "30 @ (Mo-Fr 07:00-19:00)"
+	overnightRule  = "100 @ (22:00-06:00)"
+	weekendRule    = "30 @ (Sa,Su)"
+)
+
 // 2026-07-13 is a Monday
 func mondayAt(hour, minute int) time.Time {
 	return time.Date(2026, 7, 13, hour, minute, 0, 0, time.UTC)
@@ -19,10 +25,10 @@ func TestParseConditionalSpeeds(t *testing.T) {
 		raw   string
 		rules int
 	}{
-		{"30 @ (Mo-Fr 07:00-19:00)", 1},
+		{schoolZoneRule, 1},
 		{"25 mph @ (Mo-Fr 07:00-17:00)", 1},
-		{"100 @ (22:00-06:00)", 1},
-		{"30 @ (Sa,Su)", 1},
+		{overnightRule, 1},
+		{weekendRule, 1},
 		{"40 @ (Mo-Fr 07:00-09:00,15:30-17:30); 50 @ (Sa,Su)", 2},
 		{"30 @ (Mo-We,Fr 10:00-18:00)", 1},
 		// unsupported conditions are dropped, not misapplied
@@ -50,21 +56,21 @@ func TestConditionalSpeedAt(t *testing.T) {
 		at       time.Time
 		expected float64 // 0 = no rule applies
 	}{
-		{"school zone active", "30 @ (Mo-Fr 07:00-19:00)", mondayAt(8, 30), kph(30)},
-		{"school zone evening", "30 @ (Mo-Fr 07:00-19:00)", mondayAt(20, 0), 0},
-		{"school zone weekend", "30 @ (Mo-Fr 07:00-19:00)", saturdayAt(8, 30), 0},
+		{"school zone active", schoolZoneRule, mondayAt(8, 30), kph(30)},
+		{"school zone evening", schoolZoneRule, mondayAt(20, 0), 0},
+		{"school zone weekend", schoolZoneRule, saturdayAt(8, 30), 0},
 		{"mph value", "25 mph @ (Mo-Fr 07:00-17:00)", mondayAt(12, 0), 25 * 0.44704},
-		{"night limit before midnight", "100 @ (22:00-06:00)", mondayAt(23, 0), kph(100)},
-		{"night limit after midnight", "100 @ (22:00-06:00)", mondayAt(3, 0), kph(100)},
-		{"night limit daytime", "100 @ (22:00-06:00)", mondayAt(12, 0), 0},
-		{"day only", "30 @ (Sa,Su)", saturdayAt(12, 0), kph(30)},
-		{"day only weekday", "30 @ (Sa,Su)", mondayAt(12, 0), 0},
+		{"night limit before midnight", overnightRule, mondayAt(23, 0), kph(100)},
+		{"night limit after midnight", overnightRule, mondayAt(3, 0), kph(100)},
+		{"night limit daytime", overnightRule, mondayAt(12, 0), 0},
+		{"day only", weekendRule, saturdayAt(12, 0), kph(30)},
+		{"day only weekday", weekendRule, mondayAt(12, 0), 0},
 		{"two time ranges gap", "40 @ (Mo-Fr 07:00-09:00,15:30-17:30)", mondayAt(12, 0), 0},
 		{"two time ranges second", "40 @ (Mo-Fr 07:00-09:00,15:30-17:30)", mondayAt(16, 0), kph(40)},
 		{"later rule wins", "50 @ (Mo-Fr); 30 @ (Mo-Fr 07:00-17:00)", mondayAt(8, 0), kph(30)},
 		{"later rule not applying", "50 @ (Mo-Fr); 30 @ (Mo-Fr 07:00-17:00)", mondayAt(20, 0), kph(50)},
-		{"boundary start inclusive", "30 @ (Mo-Fr 07:00-19:00)", mondayAt(7, 0), kph(30)},
-		{"boundary end exclusive", "30 @ (Mo-Fr 07:00-19:00)", mondayAt(19, 0), 0},
+		{"boundary start inclusive", schoolZoneRule, mondayAt(7, 0), kph(30)},
+		{"boundary end exclusive", schoolZoneRule, mondayAt(19, 0), 0},
 		// Fr 22:00-06:00 extends into Saturday morning, but Saturday evening
 		// is not included
 		{"overnight day carry", "100 @ (Fr 22:00-06:00)", saturdayAt(3, 0), kph(100)},

@@ -22,7 +22,7 @@ func (s *SpeedLimitState) Init() {
 	s.Limit.AllowNullLastValue = false
 	s.Suggestion.AllowNullLastValue = true
 
-	s.NextLimit = NewUpcoming(10, 0, checkWayForSpeedLimitChange)
+	s.NextLimit = NewUpcoming(0, checkWayForSpeedLimitChange)
 }
 
 func (s *SpeedLimitState) Update(currentWay CurrentWay, car CarState) {

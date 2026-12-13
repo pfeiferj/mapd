@@ -148,13 +148,7 @@ func GenerateOffline(s OfflineSettings) {
 
 	slog.Info("Scanning Ways")
 	for scanner.Scan() {
-		var way *osm.Way
-		switch o := scanner.Object(); o.(type) {
-		case *osm.Way:
-			way = o.(*osm.Way)
-		default:
-			way = nil
-		}
+		way, _ := scanner.Object().(*osm.Way)
 		if way != nil && len(way.Nodes) > 1 {
 			tags := way.TagMap()
 			lanes, _ := strconv.ParseUint(tags["lanes"], 10, 8)
@@ -206,7 +200,7 @@ func GenerateOffline(s OfflineSettings) {
 				tmpWay.MaxSpeedForward, tmpWay.MaxSpeedBackward = tmpWay.MaxSpeedBackward, tmpWay.MaxSpeedForward
 				tmpWay.MaxSpeedForwardConditional, tmpWay.MaxSpeedBackwardConditional = tmpWay.MaxSpeedBackwardConditional, tmpWay.MaxSpeedForwardConditional
 			case "":
-				tmpWay.OneWay = tags["junction"] == "roundabout" || tags["highway"] == "motorway"
+				tmpWay.OneWay = tags["junction"] == "roundabout" || tags["highway"] == motorwayTag
 			}
 			tmpWay.Box.MinPos = m.NewPosition(minLat, minLon)
 			tmpWay.Box.MaxPos = m.NewPosition(maxLat, maxLon)

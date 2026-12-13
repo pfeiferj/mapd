@@ -25,8 +25,7 @@ func migrateSettings(data []byte) ([]byte, error) {
 func Migrate(version uint64, jsonString []byte) MapdSettings {
 	var migratedSettings any
 
-	switch version {
-	case 1:
+	if version == 1 {
 		var v1Settings V1Settings
 		err := json.Unmarshal(jsonString, &v1Settings)
 		if err != nil {

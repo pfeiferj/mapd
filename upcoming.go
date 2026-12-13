@@ -5,7 +5,7 @@ import (
 	m "pfeifer.dev/mapd/math"
 )
 
-func NewUpcoming[T any](maLength int, defaultValue T, checkWay CheckWay[T]) Upcoming[T] {
+func NewUpcoming[T any](defaultValue T, checkWay CheckWay[T]) Upcoming[T] {
 	u := Upcoming[T]{
 		CheckWay:     checkWay,
 		DefaultValue: defaultValue,

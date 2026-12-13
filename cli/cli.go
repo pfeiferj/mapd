@@ -13,6 +13,12 @@ import (
 	"pfeifer.dev/mapd/settings"
 )
 
+const (
+	boundsCategory     = "Bounds"
+	ioCategory         = "Inputs and Outputs"
+	interactiveCommand = "interactive"
+)
+
 func Handle() {
 	shouldExit := true
 	cmd := &cli.Command{
@@ -33,7 +39,7 @@ func Handle() {
 				},
 			},
 			{
-				Name:    "interactive",
+				Name:    interactiveCommand,
 				Aliases: []string{"i"},
 				Usage:   "Send commands to an active mapd instance",
 				Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -46,37 +52,37 @@ func Handle() {
 				Aliases: []string{"g"},
 				Flags: []cli.Flag{
 					&cli.Float64Flag{
-						Category: "Bounds",
+						Category: boundsCategory,
 						Name:     "minlat",
 						Usage:    "Sets the minimum latitude in degrees used while generating offline maps",
 						Value:    -90,
 					},
 					&cli.Float64Flag{
-						Category: "Bounds",
+						Category: boundsCategory,
 						Name:     "minlon",
 						Usage:    "Sets the minimum longitude in degrees used while generating offline maps",
 						Value:    -180,
 					},
 					&cli.Float64Flag{
-						Category: "Bounds",
+						Category: boundsCategory,
 						Name:     "maxlat",
 						Usage:    "Sets the maximum latitude in degrees used while generating offline maps",
 						Value:    90,
 					},
 					&cli.Float64Flag{
-						Category: "Bounds",
+						Category: boundsCategory,
 						Name:     "maxlon",
 						Usage:    "Sets the maximum longitude in degrees used while generating offline maps",
 						Value:    180,
 					},
 					&cli.Float64Flag{
-						Category: "Bounds",
+						Category: boundsCategory,
 						Name:     "overlap",
 						Usage:    "Sets the amount in degrees to overlap each offline tile",
 						Value:    0.001,
 					},
 					&cli.StringFlag{
-						Category: "Inputs and Outputs",
+						Category: ioCategory,
 						Name:     "input-file",
 						Usage:    "The open street maps pbf file to generate offline map files from",
 						Aliases: []string{
@@ -85,7 +91,7 @@ func Handle() {
 						Value: "./map.osm.pbf",
 					},
 					&cli.StringFlag{
-						Category: "Inputs and Outputs",
+						Category: ioCategory,
 						Aliases: []string{
 							"o",
 						},
@@ -94,7 +100,7 @@ func Handle() {
 						Value: fmt.Sprintf("%s/offline", params.GetBaseOpPath()),
 					},
 					&cli.BoolFlag{
-						Category: "Inputs and Outputs",
+						Category: ioCategory,
 						Name:     "generate-empty-files",
 						Usage:    "Generates map tiles that have no roads",
 						Aliases: []string{

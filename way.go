@@ -147,28 +147,26 @@ func GetCurrentWay(currentWay CurrentWay, nextWays []maps.NextWayResult, offline
 		}
 	}
 
-	possibleWays, err := getPossibleWays(offline, location)
-	if err == nil && len(possibleWays) > 0 {
-		selectedWay := selectBestWayAdvanced(possibleWays, location, currentWay.Way)
-		if selectedWay.Nodes.Len() > 0 {
-			selectedOnWay, err := selectedWay.OnWay(location, selectedWay.DistanceMultiplier())
-			if err == nil && selectedOnWay.OnWay {
-				start, end := selectedWay.GetStartEnd(selectedOnWay.IsForward)
-				return CurrentWay{
-					Way:               selectedWay,
-					Distance:          selectedOnWay.Distance,
-					OnWay:             selectedOnWay,
-					StartPosition:     start,
-					EndPosition:       end,
-					ConfidenceCounter: 1,
-					LastChangeTime:    time.Now(),
-					StableDistance:    selectedOnWay.Distance.Distance,
-					SelectionType:     custom.WaySelectionType_possible,
-				}, nil
-			}
-			if err != nil {
-				slog.Debug("failed to check if on way", "error", err)
-			}
+	possibleWays := getPossibleWays(offline, location)
+	selectedWay := selectBestWayAdvanced(possibleWays, location, currentWay.Way)
+	if selectedWay.Nodes.Len() > 0 {
+		selectedOnWay, err := selectedWay.OnWay(location, selectedWay.DistanceMultiplier())
+		if err == nil && selectedOnWay.OnWay {
+			start, end := selectedWay.GetStartEnd(selectedOnWay.IsForward)
+			return CurrentWay{
+				Way:               selectedWay,
+				Distance:          selectedOnWay.Distance,
+				OnWay:             selectedOnWay,
+				StartPosition:     start,
+				EndPosition:       end,
+				ConfidenceCounter: 1,
+				LastChangeTime:    time.Now(),
+				StableDistance:    selectedOnWay.Distance.Distance,
+				SelectionType:     custom.WaySelectionType_possible,
+			}, nil
+		}
+		if err != nil {
+			slog.Debug("failed to check if on way", "error", err)
 		}
 	}
 
@@ -196,7 +194,7 @@ func GetCurrentWay(currentWay CurrentWay, nextWays []maps.NextWayResult, offline
 	return CurrentWay{SelectionType: custom.WaySelectionType_fail}, errors.New(fmt.Sprintf("could not find a current way, distance from last way=%f", distanceFromCurrentWay))
 }
 
-func getPossibleWays(offlineMaps *maps.Offline, location log.GpsLocationData) ([]maps.Way, error) {
+func getPossibleWays(offlineMaps *maps.Offline, location log.GpsLocationData) []maps.Way {
 	possibleWays := []maps.Way{}
 
 	for i := range offlineMaps.Ways.Len() {
@@ -209,7 +207,7 @@ func getPossibleWays(offlineMaps *maps.Offline, location log.GpsLocationData) ([
 			possibleWays = append(possibleWays, way)
 		}
 	}
-	return possibleWays, nil
+	return possibleWays
 }
 
 func NextWays(location log.GpsLocationData, currentWay CurrentWay, offlineMaps *maps.Offline, isForward bool) ([]maps.NextWayResult, error) {

@@ -120,13 +120,14 @@ func parseDays(token string) (uint8, bool) {
 	days := uint8(0)
 	for _, group := range strings.Split(token, ",") {
 		bounds := strings.Split(group, "-")
-		if len(bounds) == 1 {
+		switch len(bounds) {
+		case 1:
 			bit, ok := DAY_BITS[bounds[0]]
 			if !ok {
 				return 0, false
 			}
 			days |= 1 << bit
-		} else if len(bounds) == 2 {
+		case 2:
 			start, okStart := DAY_BITS[bounds[0]]
 			end, okEnd := DAY_BITS[bounds[1]]
 			if !okStart || !okEnd {
@@ -138,7 +139,7 @@ func parseDays(token string) (uint8, bool) {
 					break
 				}
 			}
-		} else {
+		default:
 			return 0, false
 		}
 	}

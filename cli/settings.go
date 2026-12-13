@@ -12,6 +12,14 @@ import (
 	ms "pfeifer.dev/mapd/settings"
 )
 
+func settingOptions(titles ...string) []list.Item {
+	items := make([]list.Item, len(titles))
+	for i, title := range titles {
+		items[i] = settingsItem{title: title, value: func() string { return "" }}
+	}
+	return items
+}
+
 var settingsList = []list.Item{
 	settingsItem{
 		title:       "Speed Limit Control Enabled",
@@ -56,13 +64,8 @@ var settingsList = []list.Item{
 		Type:        Options,
 		state:       settingsInput,
 		jsonPath:    "speed_limit.speed_limit_priority",
-		options: []list.Item{
-			settingsItem{title: "map", value: func() string { return "" }},
-			settingsItem{title: "external", value: func() string { return "" }},
-			settingsItem{title: "highest", value: func() string { return "" }},
-			settingsItem{title: "lowest", value: func() string { return "" }},
-		},
-		value: func() string { return ms.Settings.SpeedLimitSettings.SpeedLimitPriority },
+		options:     settingOptions("map", "external", "highest", "lowest"),
+		value:       func() string { return ms.Settings.SpeedLimitSettings.SpeedLimitPriority },
 	},
 	settingsItem{
 		title:       "Speed Limit Offset",
@@ -208,13 +211,8 @@ var settingsList = []list.Item{
 		Type:        Options,
 		state:       settingsInput,
 		jsonPath:    "logger.log_level",
-		options: []list.Item{
-			settingsItem{title: "error", value: func() string { return "" }},
-			settingsItem{title: "warn", value: func() string { return "" }},
-			settingsItem{title: "info", value: func() string { return "" }},
-			settingsItem{title: "debug", value: func() string { return "" }},
-		},
-		value: func() string { return ms.Settings.LogSettings.LogLevel },
+		options:     settingOptions("error", "warn", "info", "debug"),
+		value:       func() string { return ms.Settings.LogSettings.LogLevel },
 	},
 	settingsItem{
 		title:       "Use JSON Logger",
@@ -591,7 +589,9 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		isMenuState := m.state == showSettingsMenu || m.state == showPersonalitiesMenu || m.state == showPersonalitySettings || m.state == showSubscribersMenu
-		if msg.Type == tea.KeyEnter && isMenuState && m.list.FilterState() != list.Filtering {
+		enter := msg.Type == tea.KeyEnter && m.list.FilterState() != list.Filtering
+		switch {
+		case enter && isMenuState:
 			it := m.list.SelectedItem().(settingsItem)
 			m.selectedItem = it
 			prevState := m.state
@@ -642,7 +642,7 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 				m.showMenu(m.state)
 			}
 			return m, nil
-		} else if msg.Type == tea.KeyEnter && m.state == unitsInput && m.list.FilterState() != list.Filtering {
+		case enter && m.state == unitsInput:
 			switch m.list.SelectedItem().(settingsItem).title {
 			case "m/s":
 				m.speedUnit = Ms
@@ -655,7 +655,7 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 			m.prompt = m.selectedItem.title
 			m.textInput.Reset()
 			m.textInput.Focus()
-		} else if msg.Type == tea.KeyEnter && m.state == settingsInput && m.list.FilterState() != list.Filtering {
+		case enter && m.state == settingsInput:
 			msg, input := mm.pub.NewMessage(true)
 
 			input.SetType(m.selectedItem.MessageType)
@@ -706,9 +706,9 @@ func (m settingsModel) Update(msg tea.Msg, mm *uiModel) (settingsModel, tea.Cmd)
 				}
 				switch m.speedUnit {
 				case Mph:
-					val = val * ms.MPH_TO_MS
+					val *= ms.MPH_TO_MS
 				case Kph:
-					val = val * ms.KPH_TO_MS
+					val *= ms.KPH_TO_MS
 				}
 				input.SetFloat(float32(val))
 			}
