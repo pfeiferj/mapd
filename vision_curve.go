@@ -54,8 +54,8 @@ func visionTargetSpeed(maxCurve float32) float32 {
 
 	if vTarget < 0 {
 		vTarget = 0
-	} else if vTarget > 90*ms.MPH_TO_MS {
-		vTarget = 90 * ms.MPH_TO_MS
+	} else if vTarget > 90*ms.MPHToMPS {
+		vTarget = 90 * ms.MPHToMPS
 	}
 	return vTarget
 }

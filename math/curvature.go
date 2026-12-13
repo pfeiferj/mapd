@@ -4,11 +4,13 @@ import (
 	m "math"
 )
 
+// Curvature associates a path position with the local bend in the road.
 type Curvature struct {
 	Curvature, ArcLength, Angle float64
 	Pos                         Position
 }
 
+// CalculateCurvature estimates the bend at b using adjacent positions a and c.
 func CalculateCurvature(a Position, b Position, c Position) Curvature {
 	distanceAB := a.distanceTo(b)
 	distanceAC := a.distanceTo(c)

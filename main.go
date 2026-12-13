@@ -32,7 +32,7 @@ func main() {
 	defer extendedState.Pub.Stop()
 
 	pub := cereal.NewPublisher("mapdOut", cereal.MapdOutCreator)
-	pub.StartAutoPublish(ms.LOOP_DELAY)
+	pub.StartAutoPublish(ms.LoopDelay)
 	defer utils.CloseAndLog(pub.Pub.Msgq.Close, "mapdOut")
 	defer pub.Stop()
 	state.Publisher = &pub
@@ -59,7 +59,7 @@ func main() {
 
 	for {
 		lastLoopDuration := time.Since(lastLoopTime)
-		time.Sleep(max(ms.LOOP_DELAY-lastLoopDuration, 0))
+		time.Sleep(max(ms.LoopDelay-lastLoopDuration, 0))
 		now := time.Now()
 		extendedState.LoopRate.Add(now.Sub(lastLoopTime))
 		lastLoopTime = now

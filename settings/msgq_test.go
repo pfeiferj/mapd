@@ -8,10 +8,10 @@ import (
 
 func TestMsgqQueueSizeSettings(t *testing.T) {
 	var s MapdSettings
-	unmarshalSettings(t, defaultsJson, &s)
+	unmarshalSettings(t, defaultsJSON, &s)
 	assertQueueSize(t, &s, 0, "default")
 	s.MsgqQueueSize = 31
-	unmarshalSettings(t, recommendedJson, &s)
+	unmarshalSettings(t, recommendedJSON, &s)
 	assertQueueSize(t, &s, 0, "recommended")
 	unmarshalSettings(t, []byte(`{"settings_version":2}`), &s)
 	assertQueueSize(t, &s, 0, "older settings without key")

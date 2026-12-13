@@ -15,7 +15,7 @@ func UpdateCurveSpeed(s *State) {
 		if d <= 0 {
 			d = distances[i]
 		}
-		if tv.Velocity > float64(s.Car.VEgo)+ms.CURVE_CALC_OFFSET {
+		if tv.Velocity > float64(s.Car.VEgo)+ms.CurveCalcOffset {
 			continue
 		}
 

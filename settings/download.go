@@ -17,6 +17,7 @@ import (
 	"pfeifer.dev/mapd/params"
 )
 
+// LocationData describes a menu entry and the archive coverage of its region.
 type LocationData struct {
 	BoundingBox  Bounds       `json:"bounding_box"`
 	FullName     string       `json:"full_name"`
@@ -24,8 +25,10 @@ type LocationData struct {
 	DownloadRows DownloadRows `json:"download_rows,omitempty"`
 }
 
+// DownloadRows selects archive spans as latitude, first longitude and exclusive end longitude.
 type DownloadRows [][3]int
 
+// UnmarshalJSON discards malformed selections so downloads fall back to the bounding box.
 func (rows *DownloadRows) UnmarshalJSON(data []byte) error {
 	// Pointers distinguish a missing/null coordinate from the valid coordinate zero.
 	var decoded [][]*int
@@ -43,8 +46,10 @@ func (rows *DownloadRows) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// DownloadMenu indexes regions by group and location code.
 type DownloadMenu map[string]map[string]LocationData
 
+// GetDownloadMenu loads the available regions, allowing a local menu override.
 func GetDownloadMenu() (menu DownloadMenu) {
 	if _, err := os.Stat("/data/openpilot/mapd_download_menu.json"); err == nil {
 		recommended, err := os.ReadFile("/data/openpilot/mapd_download_menu.json")
@@ -57,7 +62,7 @@ func GetDownloadMenu() (menu DownloadMenu) {
 			return
 		}
 	} else {
-		err := json.Unmarshal(boundingBoxesJson, &menu)
+		err := json.Unmarshal(boundingBoxesJSON, &menu)
 		if err != nil {
 			slog.Warn("failed to load download menu", "error", err)
 			return
@@ -307,6 +312,7 @@ func extractEntry(base string, header *tar.Header, tr *tar.Reader) error {
 	}
 }
 
+// Bounds describes the geographic limits of a downloadable region.
 type Bounds struct {
 	MinLat float64 `json:"min_lat"`
 	MinLon float64 `json:"min_lon"`
@@ -314,6 +320,7 @@ type Bounds struct {
 	MaxLon float64 `json:"max_lon"`
 }
 
+// DownloadProgress tracks the active download and the number of completed files.
 type DownloadProgress struct {
 	TotalFiles          int                                `json:"total_files"`
 	DownloadedFiles     int                                `json:"downloaded_files"`
@@ -323,6 +330,7 @@ type DownloadProgress struct {
 	LocationDetails     map[string]*DownloadLocationDetail `json:"location_details"`
 }
 
+// DownloadLocationDetail identifies a region in a download progress update.
 type DownloadLocationDetail struct {
 	TotalFiles      int `json:"location_total_files"`
 	DownloadedFiles int `json:"location_downloaded_files"`
@@ -334,6 +342,7 @@ type download struct {
 	cancelChan   chan bool
 }
 
+// Download processes requested menu paths and reports progress until completion or cancellation.
 func Download(paths string, progressChan chan DownloadProgress, cancelChan chan bool) {
 	slog.Info("download", "paths", paths)
 	pathsSplit := strings.Split(paths, ",")
@@ -389,16 +398,16 @@ func (d *download) publishProgress() {
 }
 
 func adjustedBounds(bounds Bounds) (int, int, int, int) {
-	minLat := int(math.Floor(bounds.MinLat/float64(GROUP_AREA_BOX_DEGREES))) * GROUP_AREA_BOX_DEGREES
-	minLon := int(math.Floor(bounds.MinLon/float64(GROUP_AREA_BOX_DEGREES))) * GROUP_AREA_BOX_DEGREES
-	maxLat := int(math.Floor(bounds.MaxLat/float64(GROUP_AREA_BOX_DEGREES))) * GROUP_AREA_BOX_DEGREES
-	maxLon := int(math.Floor(bounds.MaxLon/float64(GROUP_AREA_BOX_DEGREES))) * GROUP_AREA_BOX_DEGREES
+	minLat := int(math.Floor(bounds.MinLat/float64(GroupAreaBoxDegrees))) * GroupAreaBoxDegrees
+	minLon := int(math.Floor(bounds.MinLon/float64(GroupAreaBoxDegrees))) * GroupAreaBoxDegrees
+	maxLat := int(math.Floor(bounds.MaxLat/float64(GroupAreaBoxDegrees))) * GroupAreaBoxDegrees
+	maxLon := int(math.Floor(bounds.MaxLon/float64(GroupAreaBoxDegrees))) * GroupAreaBoxDegrees
 
 	if bounds.MaxLat > float64(maxLat) {
-		maxLat += GROUP_AREA_BOX_DEGREES
+		maxLat += GroupAreaBoxDegrees
 	}
 	if bounds.MaxLon > float64(maxLon) {
-		maxLon += GROUP_AREA_BOX_DEGREES
+		maxLon += GroupAreaBoxDegrees
 	}
 	return minLat, minLon, maxLat, maxLon
 }
@@ -450,7 +459,7 @@ func (d *download) downloadLocation(location LocationData, locationName string) 
 
 	for _, row := range location.downloadRows() {
 		i := row[0]
-		for j := row[1]; j < row[2]; j += GROUP_AREA_BOX_DEGREES {
+		for j := row[1]; j < row[2]; j += GroupAreaBoxDegrees {
 			d.publishProgress()
 			select { // cancel if sent message
 			case cancel := <-d.cancelChan:
@@ -484,7 +493,7 @@ func (location LocationData) downloadRows() [][3]int {
 		return location.DownloadRows
 	}
 	var rows [][3]int
-	for latitude := minLat; latitude < maxLat; latitude += GROUP_AREA_BOX_DEGREES {
+	for latitude := minLat; latitude < maxLat; latitude += GroupAreaBoxDegrees {
 		rows = append(rows, [3]int{latitude, minLon, maxLon})
 	}
 	return rows
@@ -505,7 +514,7 @@ func (location LocationData) validDownloadRows(minLat, minLon, maxLat, maxLon in
 
 func validDownloadRow(row [3]int, minLat, minLon, maxLat, maxLon int) bool {
 	return row[0] >= minLat && row[0] < maxLat && row[1] >= minLon && row[2] <= maxLon && row[1] < row[2] &&
-		row[0]%GROUP_AREA_BOX_DEGREES == 0 && row[1]%GROUP_AREA_BOX_DEGREES == 0 && row[2]%GROUP_AREA_BOX_DEGREES == 0
+		row[0]%GroupAreaBoxDegrees == 0 && row[1]%GroupAreaBoxDegrees == 0 && row[2]%GroupAreaBoxDegrees == 0
 }
 
 func orderedDownloadRow(row, previous [3]int) bool {
@@ -515,7 +524,7 @@ func orderedDownloadRow(row, previous [3]int) bool {
 func (location LocationData) countFiles() int {
 	total := 0
 	for _, row := range location.downloadRows() {
-		total += (row[2] - row[1]) / GROUP_AREA_BOX_DEGREES
+		total += (row[2] - row[1]) / GroupAreaBoxDegrees
 	}
 	return total
 }

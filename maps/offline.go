@@ -11,6 +11,7 @@ import (
 	"capnproto.org/go/capnp/v3"
 )
 
+// ReadOffline decodes a packed tile and prepares lazy access to its ways.
 func ReadOffline(data []uint8) Offline {
 	msg, err := capnp.UnmarshalPacked(data)
 	if err != nil {
@@ -39,6 +40,7 @@ func ReadOffline(data []uint8) Offline {
 	return Offline{Loaded: false}
 }
 
+// Offline represents one tile and its cached geometry.
 type Offline struct {
 	Loaded     bool
 	offline    offline.Offline
@@ -56,6 +58,7 @@ func (o *Offline) _box() m.Box {
 	}
 }
 
+// Box returns the nominal tile bounds without the overlap margin.
 func (o *Offline) Box() m.Box {
 	return o.box.Value(o._box)
 }
@@ -65,6 +68,7 @@ func (o *Offline) _overlapBox() m.Box {
 	return box.Overlap(o.Overlap())
 }
 
+// OverlapBox returns the bounds including the neighboring coverage margin.
 func (o *Offline) OverlapBox() m.Box {
 	return o.overlapBox.Value(o._overlapBox)
 }
@@ -73,6 +77,7 @@ func (o *Offline) _overlap() float64 {
 	return o.offline.Overlap()
 }
 
+// Overlap returns the tile margin in degrees.
 func (o *Offline) Overlap() float64 {
 	return o.overlap.Value(o._overlap)
 }

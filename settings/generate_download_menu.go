@@ -107,7 +107,7 @@ func (location *LocationData) filterArchives(rings []orb.Ring) {
 	fullCount := location.countFiles()
 
 	for _, row := range location.downloadRows() {
-		for longitude := row[1]; longitude < row[2]; longitude += GROUP_AREA_BOX_DEGREES {
+		for longitude := row[1]; longitude < row[2]; longitude += GroupAreaBoxDegrees {
 			if cellIntersects(row[0], longitude, rings) {
 				location.appendCell(row[0], longitude)
 			}
@@ -121,7 +121,7 @@ func (location *LocationData) filterArchives(rings []orb.Ring) {
 func cellIntersects(latitude, longitude int, rings []orb.Ring) bool {
 	cell := orb.Bound{
 		Min: orb.Point{float64(longitude), float64(latitude)},
-		Max: orb.Point{float64(longitude + GROUP_AREA_BOX_DEGREES), float64(latitude + GROUP_AREA_BOX_DEGREES)},
+		Max: orb.Point{float64(longitude + GroupAreaBoxDegrees), float64(latitude + GroupAreaBoxDegrees)},
 	}
 	cell = cell.Pad(0.3) // allow for coarse coastlines and small islands missing from the source
 	for _, ring := range rings {
@@ -136,9 +136,9 @@ func cellIntersects(latitude, longitude int, rings []orb.Ring) bool {
 func (location *LocationData) appendCell(latitude, longitude int) {
 	last := len(location.DownloadRows) - 1
 	if last >= 0 && location.DownloadRows[last][0] == latitude && location.DownloadRows[last][2] == longitude {
-		location.DownloadRows[last][2] += GROUP_AREA_BOX_DEGREES
+		location.DownloadRows[last][2] += GroupAreaBoxDegrees
 	} else {
-		location.DownloadRows = append(location.DownloadRows, [3]int{latitude, longitude, longitude + GROUP_AREA_BOX_DEGREES})
+		location.DownloadRows = append(location.DownloadRows, [3]int{latitude, longitude, longitude + GroupAreaBoxDegrees})
 	}
 }
 

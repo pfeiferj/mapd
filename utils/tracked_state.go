@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Float32Tracker records changes and optionally retains the last nonzero, non-NaN value.
 type Float32Tracker struct {
 	LastValue          float32
 	Value              float32
@@ -12,6 +13,7 @@ type Float32Tracker struct {
 	AllowNullLastValue bool
 }
 
+// Update reports whether the value changed and records the time of the change.
 func (t *Float32Tracker) Update(val float32) (updated bool) {
 	if t.Value != val {
 		if t.AllowNullLastValue || !(math.IsNaN(float64(t.Value)) || t.Value == 0) {

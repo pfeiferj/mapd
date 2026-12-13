@@ -16,16 +16,18 @@ import (
 
 const motorwayTag = "motorway"
 
+// RoadContext distinguishes freeway and city driving for connection ranking.
 type RoadContext int
 
+// ContextFreeway and the other contexts select road-specific matching heuristics.
 const (
-	CONTEXT_FREEWAY RoadContext = iota
-	CONTEXT_CITY
-	CONTEXT_UNKNOWN
+	ContextFreeway RoadContext = iota
+	ContextCity
+	ContextUnknown
 )
 
-// Highway hierarchy ranking
-var HIGHWAY_RANK = map[string]int{
+// HighwayRank assigns lower ranks to major roads.
+var HighwayRank = map[string]int{
 	motorwayTag:      0,
 	"motorway_link":  1,
 	"trunk":          10,
@@ -41,8 +43,8 @@ var HIGHWAY_RANK = map[string]int{
 	"living_street":  61,
 }
 
-// OSM highway tag value -> class stored in the offline data
-var HIGHWAY_TAG_TO_CLASS = map[string]offline.HighwayClass{
+// HighwayTagToClass maps OSM highway tags to offline classes.
+var HighwayTagToClass = map[string]offline.HighwayClass{
 	motorwayTag:      offline.HighwayClass_motorway,
 	"motorway_link":  offline.HighwayClass_motorwayLink,
 	"trunk":          offline.HighwayClass_trunk,
@@ -58,15 +60,16 @@ var HIGHWAY_TAG_TO_CLASS = map[string]offline.HighwayClass{
 	"living_street":  offline.HighwayClass_livingStreet,
 }
 
+// HighwayClassFromTag maps an OSM highway value to its offline class.
 func HighwayClassFromTag(tag string) offline.HighwayClass {
-	if class, ok := HIGHWAY_TAG_TO_CLASS[tag]; ok {
+	if class, ok := HighwayTagToClass[tag]; ok {
 		return class
 	}
 	return offline.HighwayClass_unknown
 }
 
-// Road type detection and priorities
-var LANE_COUNT_PRIORITY = map[uint8]int{
+// LaneCountPriority weights lane counts when comparing roads.
+var LaneCountPriority = map[uint8]int{
 	8: 110, // Major freeway
 	6: 100, // Freeway
 	5: 95,
@@ -77,12 +80,14 @@ var LANE_COUNT_PRIORITY = map[uint8]int{
 	0: 30, // Unknown
 }
 
+// OnWayResult describes a GPS match, direction and closest road segment.
 type OnWayResult struct {
 	OnWay     bool
 	Distance  DistanceResult
 	IsForward bool
 }
 
+// DistanceResult locates the closest segment and the projection onto it.
 type DistanceResult struct {
 	LineStart    m.Position
 	LineEnd      m.Position
@@ -90,6 +95,7 @@ type DistanceResult struct {
 	Distance     float32
 }
 
+// NextWayResult describes a connecting road oriented in the direction of travel.
 type NextWayResult struct {
 	Way           Way
 	IsForward     bool
@@ -97,6 +103,7 @@ type NextWayResult struct {
 	EndPosition   m.Position
 }
 
+// Way exposes a tile road with lazily computed properties and geometry.
 type Way struct {
 	Way offline.Way
 
@@ -133,6 +140,7 @@ type Way struct {
 	id u.Curry[int64]
 }
 
+// NewWay wraps an encoded road without eagerly decoding all of its nodes.
 func NewWay(way offline.Way) Way {
 	nodes, _ := way.Nodes()
 	w := Way{
@@ -145,6 +153,7 @@ func NewWay(way offline.Way) Way {
 	return w
 }
 
+// IsForwardFrom reports whether travel from matchNode follows stored node order.
 func (w *Way) IsForwardFrom(matchNode m.Position) bool {
 	if w.Nodes.Len() == 0 {
 		return true
@@ -161,10 +170,11 @@ func (w *Way) IsForwardFrom(matchNode m.Position) bool {
 	return true
 }
 
+// IsForward compares the segment direction with a GPS bearing in degrees.
 func IsForward(lineStart m.Position, lineEnd m.Position, bearing float64) bool {
 	vec := lineStart.VectorTo(lineEnd)
 	wayBearing := vec.Bearing()
-	bearingDelta := math.Abs(bearing*ms.TO_RADIANS - wayBearing)
+	bearingDelta := math.Abs(bearing*ms.ToRadians - wayBearing)
 	return math.Cos(bearingDelta) >= 0
 }
 
@@ -172,6 +182,7 @@ func (w *Way) _oneWay() bool {
 	return w.Way.OneWay()
 }
 
+// OneWay reports whether travel is restricted to stored node order.
 func (w *Way) OneWay() bool {
 	return w.oneWay.Value(w._oneWay)
 }
@@ -180,6 +191,7 @@ func (w *Way) _highwayClass() offline.HighwayClass {
 	return w.Way.HighwayClass()
 }
 
+// HighwayClass returns the road classification encoded in the tile.
 func (w *Way) HighwayClass() offline.HighwayClass {
 	return w.highwayClass.Value(w._highwayClass)
 }
@@ -188,7 +200,8 @@ func (w *Way) _id() int64 {
 	return w.Way.Id()
 }
 
-func (w *Way) Id() int64 {
+// ID returns the original OpenStreetMap way identifier.
+func (w *Way) ID() int64 {
 	return w.id.Value(w._id)
 }
 
@@ -200,6 +213,7 @@ func (w *Way) _wayName() string {
 	return wn
 }
 
+// WayName returns the road name without substituting its route reference.
 func (w *Way) WayName() string {
 	return w.wayName.Value(w._wayName)
 }
@@ -212,6 +226,7 @@ func (w *Way) _wayRef() string {
 	return wr
 }
 
+// WayRef returns the route reference, which can contain multiple route numbers.
 func (w *Way) WayRef() string {
 	return w.wayRef.Value(w._wayRef)
 }
@@ -220,6 +235,7 @@ func (w *Way) _maxSpeed() float64 {
 	return w.Way.MaxSpeed()
 }
 
+// MaxSpeed returns the undirected speed limit in meters per second.
 func (w *Way) MaxSpeed() float64 {
 	return w.maxSpeed.Value(w._maxSpeed)
 }
@@ -228,6 +244,7 @@ func (w *Way) _maxSpeedForward() float64 {
 	return w.Way.MaxSpeedForward()
 }
 
+// MaxSpeedForward returns the limit for travel in stored node order.
 func (w *Way) MaxSpeedForward() float64 {
 	return w.maxSpeedForward.Value(w._maxSpeedForward)
 }
@@ -236,10 +253,12 @@ func (w *Way) _maxSpeedBackward() float64 {
 	return w.Way.MaxSpeedBackward()
 }
 
+// MaxSpeedBackward returns the limit for travel against stored node order.
 func (w *Way) MaxSpeedBackward() float64 {
 	return w.maxSpeedBackward.Value(w._maxSpeedBackward)
 }
 
+// MaxSpeedForDirection uses the directional limit when present, otherwise the general limit.
 func (w *Way) MaxSpeedForDirection(isForward bool) float64 {
 	maxSpeed := w.MaxSpeed()
 	if isForward && w.MaxSpeedForward() > 0 {
@@ -258,6 +277,7 @@ func (w *Way) _maxSpeedConditional() string {
 	return msc
 }
 
+// MaxSpeedConditional returns the raw undirected conditional speed tag.
 func (w *Way) MaxSpeedConditional() string {
 	return w.maxSpeedConditional.Value(w._maxSpeedConditional)
 }
@@ -270,6 +290,7 @@ func (w *Way) _maxSpeedForwardConditional() string {
 	return msc
 }
 
+// MaxSpeedForwardConditional returns the conditional tag for travel in node order.
 func (w *Way) MaxSpeedForwardConditional() string {
 	return w.maxSpeedForwardConditional.Value(w._maxSpeedForwardConditional)
 }
@@ -282,11 +303,12 @@ func (w *Way) _maxSpeedBackwardConditional() string {
 	return msc
 }
 
+// MaxSpeedBackwardConditional returns the conditional tag for travel against node order.
 func (w *Way) MaxSpeedBackwardConditional() string {
 	return w.maxSpeedBackwardConditional.Value(w._maxSpeedBackwardConditional)
 }
 
-// the raw conditional tag for the direction of travel, falling back to the
+// ConditionalMaxSpeedRaw returns the raw conditional tag for the direction of travel, falling back to the
 // undirected tag like the directional max speeds do
 func (w *Way) ConditionalMaxSpeedRaw(isForward bool) string {
 	if isForward && w.MaxSpeedForwardConditional() != "" {
@@ -306,6 +328,7 @@ func (w *Way) _conditionalSpeedRulesBackward() []ConditionalSpeedRule {
 	return ParseConditionalSpeeds(w.ConditionalMaxSpeedRaw(false))
 }
 
+// ConditionalSpeedRules returns the parsed time-based restrictions for the direction of travel.
 func (w *Way) ConditionalSpeedRules(isForward bool) []ConditionalSpeedRule {
 	if isForward {
 		return w.conditionalSpeedRulesForward.Value(w._conditionalSpeedRulesForward)
@@ -313,7 +336,7 @@ func (w *Way) ConditionalSpeedRules(isForward bool) []ConditionalSpeedRule {
 	return w.conditionalSpeedRulesBackward.Value(w._conditionalSpeedRulesBackward)
 }
 
-// MaxSpeedForDirection with an applying conditional speed limit folded in when
+// EffectiveMaxSpeed returns MaxSpeedForDirection with an applying conditional speed limit folded in when
 // conditional speed limit control is enabled. Not memoized because the
 // applying rule changes with the time of day.
 func (w *Way) EffectiveMaxSpeed(isForward bool) float64 {
@@ -333,6 +356,7 @@ func (w *Way) _box() m.Box {
 	}
 }
 
+// Box returns the geographic bounds of the road.
 func (w *Way) Box() m.Box {
 	return w.box.Value(w._box)
 }
@@ -341,6 +365,7 @@ func (w *Way) _lanes() int {
 	return int(w.Way.Lanes())
 }
 
+// Lanes returns the lane count used in width and priority estimates.
 func (w *Way) Lanes() int {
 	return w.lanes.Value(w._lanes)
 }
@@ -349,6 +374,7 @@ func (w *Way) _advisorySpeed() float64 {
 	return w.Way.AdvisorySpeed()
 }
 
+// AdvisorySpeed returns the advisory rather than mandatory speed in meters per second.
 func (w *Way) AdvisorySpeed() float64 {
 	return w.advisorySpeed.Value(w._advisorySpeed)
 }
@@ -361,10 +387,12 @@ func (w *Way) _hazard() string {
 	return hazard
 }
 
+// Hazard returns the road hazard tag stored in the tile.
 func (w *Way) Hazard() string {
 	return w.hazard.Value(w._hazard)
 }
 
+// OnWay tests proximity and travel direction using GPS accuracy and estimated road width.
 func (w *Way) OnWay(location log.GpsLocationData, distanceMultiplier float32) (OnWayResult, error) {
 	res := OnWayResult{}
 	pos := m.NewPosition(location.Latitude(), location.Longitude())
@@ -380,10 +408,10 @@ func (w *Way) OnWay(location log.GpsLocationData, distanceMultiplier float32) (O
 		res.OnWay = false
 		return res, errors.Wrap(err, "could not get distance to way")
 	}
-	max_dist := max(location.HorizontalAccuracy(), 5) + w.Width()
-	max_dist *= distanceMultiplier
+	maxDist := max(location.HorizontalAccuracy(), 5) + w.Width()
+	maxDist *= distanceMultiplier
 
-	if d.Distance < max_dist {
+	if d.Distance < maxDist {
 		res.OnWay = true
 		res.IsForward = IsForward(d.LineStart, d.LineEnd, float64(location.BearingDeg()))
 		if !res.IsForward && w.OneWay() {
@@ -395,6 +423,7 @@ func (w *Way) OnWay(location log.GpsLocationData, distanceMultiplier float32) (O
 	return res, nil
 }
 
+// BearingAlignment measures how closely the GPS bearing follows the road.
 func (w *Way) BearingAlignment(location log.GpsLocationData) (float32, error) {
 	pos := m.NewPosition(location.Latitude(), location.Longitude())
 	d, err := w.DistanceFrom(pos)
@@ -406,7 +435,7 @@ func (w *Way) BearingAlignment(location log.GpsLocationData) (float32, error) {
 	wayBearing := lineVec.Bearing()
 
 	// Calculate bearing delta
-	delta := math.Abs(float64(location.BearingDeg())*ms.TO_RADIANS - wayBearing)
+	delta := math.Abs(float64(location.BearingDeg())*ms.ToRadians - wayBearing)
 
 	// Normalize to 0-π range
 	if delta > math.Pi {
@@ -415,6 +444,7 @@ func (w *Way) BearingAlignment(location log.GpsLocationData) (float32, error) {
 	return float32(math.Sin(delta)), nil
 }
 
+// DistanceFrom finds the closest point on the road and its enclosing segment.
 func (w *Way) DistanceFrom(pos m.Position) (DistanceResult, error) {
 	res := DistanceResult{}
 	var minNodeStart m.Position
@@ -447,6 +477,7 @@ func (w *Way) DistanceFrom(pos m.Position) (DistanceResult, error) {
 	return res, nil
 }
 
+// GetStartEnd orders the terminal nodes in the requested direction of travel.
 func (w *Way) GetStartEnd(isForward bool) (m.Position, m.Position) {
 	if w.Nodes.Len() == 0 {
 		return m.Position{}, m.Position{}
@@ -462,6 +493,7 @@ func (w *Way) GetStartEnd(isForward bool) (m.Position, m.Position) {
 	return w.Nodes.At(w.Nodes.Len() - 1), w.Nodes.At(0)
 }
 
+// MatchingWays finds candidate connections at matchNode in the loaded tile.
 func (w *Way) MatchingWays(offlineMaps *Offline, matchNode m.Position) ([]Way, error) {
 	matchingWays := []Way{}
 
@@ -506,6 +538,7 @@ func (w *Way) isValidConnection(matchNode, bearingNode m.Position, maxCurvature 
 	return math.Abs(curv.Curvature) <= maxCurvature
 }
 
+// DistanceToEnd returns the remaining distance along the road in meters.
 func (w *Way) DistanceToEnd(pos m.Position, isForward bool) (float32, error) {
 	if w.Nodes.Len() == 0 {
 		return 0, nil
@@ -514,15 +547,17 @@ func (w *Way) DistanceToEnd(pos m.Position, isForward bool) (float32, error) {
 	return dist, err
 }
 
+// DistanceToNode follows the road from pos and reports whether it reached finalNode.
 func (w *Way) DistanceToNode(pos m.Position, isForward bool, finalNode m.Position) (float32, bool, error) {
 	found := false
-	dist, err := w.walkNodesFrom(pos, isForward, func(node m.Position, distance float32) bool {
+	dist, err := w.walkNodesFrom(pos, isForward, func(node m.Position, _ float32) bool {
 		found = node.Equals(finalNode)
 		return found
 	})
 	return dist, found, err
 }
 
+// NodeDistances records cumulative distances to nodes using startDistance as the offset.
 func (w *Way) NodeDistances(pos m.Position, isForward bool, startDistance float32, distances map[m.Position]float32) (float32, error) {
 	return w.walkNodesFrom(pos, isForward, func(node m.Position, distance float32) bool {
 		_, seen := distances[node]
@@ -580,6 +615,7 @@ func (w *Way) _distance() float32 {
 	return totalDistance
 }
 
+// Distance returns the full length of the road in meters.
 func (w *Way) Distance() float32 {
 	return w.distance.Value(w._distance)
 }
@@ -600,6 +636,7 @@ func (w *Way) _name() string {
 	return ""
 }
 
+// Name falls back to the route reference when the road has no name.
 func (w *Way) Name() string {
 	return w.name.Value(w._name)
 }
@@ -613,6 +650,7 @@ func (w *Way) _width() float32 {
 	return width
 }
 
+// Width estimates road width in meters using lane information.
 func (w *Way) Width() float32 {
 	return w.width.Value(w._width)
 }
@@ -623,7 +661,7 @@ func (w *Way) _context() RoadContext {
 	ref, _ := w.Way.Ref()
 
 	if w.IsFreeway() || lanes >= 4 {
-		return CONTEXT_FREEWAY
+		return ContextFreeway
 	}
 
 	nameUpper := strings.ToUpper(name)
@@ -632,11 +670,12 @@ func (w *Way) _context() RoadContext {
 		strings.Contains(nameUpper, "BOULEVARD") ||
 		strings.Contains(nameUpper, "ROAD") ||
 		len(ref) == 0) {
-		return CONTEXT_CITY
+		return ContextCity
 	}
-	return CONTEXT_UNKNOWN
+	return ContextUnknown
 }
 
+// Context classifies the road for connection selection.
 func (w *Way) Context() RoadContext {
 	return w.context.Value(w._context)
 }
@@ -666,6 +705,7 @@ func isFreewayName(name, ref string) bool {
 		strings.HasPrefix(ref, "I ")
 }
 
+// IsFreeway reports whether the road matches the freeway heuristics.
 func (w *Way) IsFreeway() bool {
 	return w.isFreeway.Value(w._isFreeway)
 }
@@ -678,9 +718,9 @@ func (w *Way) _rank() int {
 	// Infer highway type from characteristics
 	if w.IsFreeway() {
 		if lanes >= 6 {
-			return HIGHWAY_RANK[motorwayTag]
+			return HighwayRank[motorwayTag]
 		}
-		return HIGHWAY_RANK["trunk"]
+		return HighwayRank["trunk"]
 	}
 
 	nameUpper := strings.ToUpper(name)
@@ -689,24 +729,24 @@ func (w *Way) _rank() int {
 	// Primary roads (usually have ref numbers)
 	if len(ref) > 0 && !strings.Contains(nameUpper, "STREET") {
 		if strings.HasPrefix(refUpper, "US-") || strings.HasPrefix(refUpper, "SR-") {
-			return HIGHWAY_RANK["primary"]
+			return HighwayRank["primary"]
 		}
 
-		return HIGHWAY_RANK["secondary"]
+		return HighwayRank["secondary"]
 	}
 
 	// Local roads
 	if strings.Contains(nameUpper, "STREET") ||
 		strings.Contains(nameUpper, "AVENUE") ||
 		strings.Contains(nameUpper, "ROAD") {
-		return HIGHWAY_RANK["residential"]
+		return HighwayRank["residential"]
 	}
 
 	// Default to unclassified
-	return HIGHWAY_RANK["unclassified"]
+	return HighwayRank["unclassified"]
 }
 
-// Get highway hierarchy rank for a way
+// Rank returns the highway hierarchy rank used in candidate scoring.
 func (w *Way) Rank() int {
 	return w.rank.Value(w._rank)
 }
@@ -715,7 +755,7 @@ func (w *Way) _priority() int {
 	lanes := w.Way.Lanes()
 	name, _ := w.Way.Name()
 	ref, _ := w.Way.Ref()
-	priority := LANE_COUNT_PRIORITY[lanes]
+	priority := LaneCountPriority[lanes]
 	if priority == 0 {
 		priority = 30
 	}
@@ -728,11 +768,11 @@ func (w *Way) _priority() int {
 
 func (w *Way) contextPriority(name string) int {
 	switch w.Context() {
-	case CONTEXT_FREEWAY:
+	case ContextFreeway:
 		return w.freewayPriority(name)
-	case CONTEXT_CITY:
+	case ContextCity:
 		return w.cityPriority(name)
-	case CONTEXT_UNKNOWN:
+	case ContextUnknown:
 		if w.IsFreeway() {
 			return 20
 		}
@@ -765,25 +805,28 @@ func (w *Way) cityPriority(name string) int {
 	return priority
 }
 
+// Priority scores the road for comparison with other possible continuations.
 func (w *Way) Priority() int {
 	return w.priority.Value(w._priority)
 }
 
 func (w *Way) _distanceMultiplier() float32 {
 	switch w.Context() {
-	case CONTEXT_CITY:
+	case ContextCity:
 		return 0.75
-	case CONTEXT_FREEWAY:
+	case ContextFreeway:
 		return 1.5
 	default:
 		return 1
 	}
 }
 
+// DistanceMultiplier adjusts GPS matching tolerance for this road.
 func (w *Way) DistanceMultiplier() float32 {
 	return w.distanceMultiplier.Value(w._distanceMultiplier)
 }
 
+// NextWay chooses a legal continuation, preferring roads with matching names or references.
 func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, error) {
 	if w.Nodes.Len() == 0 {
 		return NextWayResult{}, nil
@@ -804,7 +847,7 @@ func (w *Way) NextWay(offlineMaps *Offline, isForward bool) (NextWayResult, erro
 	if len(matchingWays) == 0 {
 		return NextWayResult{StartPosition: matchNode}, nil
 	}
-	if w.Context() == CONTEXT_FREEWAY {
+	if w.Context() == ContextFreeway {
 		matchingWays = preferThroughRoads(matchingWays)
 	}
 	best := w.chooseConnection(matchingWays, matchNode, matchBearingNode)
@@ -866,9 +909,9 @@ func (w *Way) chooseConnection(ways []Way, node, bearing m.Position) Way {
 		return ways[0]
 	}
 	curvatureThreshold := 0.15
-	if w.Context() == CONTEXT_CITY {
+	if w.Context() == ContextCity {
 		curvatureThreshold = 0.3
-	} else if w.Context() == CONTEXT_FREEWAY {
+	} else if w.Context() == ContextFreeway {
 		curvatureThreshold = 0.1
 	}
 
@@ -926,9 +969,9 @@ func selectBestCandidate(candidates []Way, context RoadContext) Way {
 		if lanes > 0 {
 			laneWeight := 2.0
 			switch context {
-			case CONTEXT_FREEWAY:
+			case ContextFreeway:
 				laneWeight = 4.0
-			case CONTEXT_CITY:
+			case ContextCity:
 				laneWeight = 1.0
 			}
 			score += float64(lanes) * laneWeight

@@ -1,3 +1,4 @@
+// Package cli provides offline map generation and the interactive mapd console.
 package cli
 
 import (
@@ -19,6 +20,7 @@ const (
 	interactiveCommand = "interactive"
 )
 
+// Handle runs the requested subcommand or returns to start the daemon.
 func Handle() {
 	shouldExit := true
 	cmd := newCommand(&shouldExit)

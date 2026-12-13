@@ -14,14 +14,15 @@ func migrateSettings(data []byte) ([]byte, error) {
 	}
 
 	settingsVersion, versioned := parsed.S("settings_version").Data().(float64)
-	if !versioned || settingsVersion == SETTINGS_VERSION {
+	if !versioned || settingsVersion == SettingsVersion {
 		return data, nil
 	}
 
-	slog.Info("settings version mismatch, running migrations", "expected_version", SETTINGS_VERSION, "settings_version", settingsVersion)
+	slog.Info("settings version mismatch, running migrations", "expected_version", SettingsVersion, "settings_version", settingsVersion)
 	return json.Marshal(Migrate(uint64(settingsVersion), data))
 }
 
+// Migrate upgrades a settings document from the supplied schema version.
 func Migrate(version uint64, jsonString []byte) MapdSettings {
 	var migratedSettings any
 
@@ -78,7 +79,7 @@ func v2(v1Settings V1Settings) MapdSettings {
 		},
 		LogSettings: LogSettings{
 			LogLevel:  v1Settings.LogLevel,
-			LogJson:   v1Settings.LogJson,
+			LogJSON:   v1Settings.LogJSON,
 			LogSource: v1Settings.LogSource,
 		},
 		Personalities: Personalities{
@@ -101,6 +102,7 @@ func v2(v1Settings V1Settings) MapdSettings {
 	return v2Settings
 }
 
+// V1Settings represents the flat settings schema used before personality-specific tuning.
 type V1Settings struct {
 	SettingsVersion                     float32 `json:"settings_version"`
 	PressGasToAcceptSpeedLimit          bool    `json:"press_gas_to_accept_speed_limit"`
@@ -118,7 +120,7 @@ type V1Settings struct {
 	SpeedLimitChangeRequiresAccept      bool    `json:"speed_limit_change_requires_accept"`
 	MapCurveUseEnableSpeed              bool    `json:"map_curve_use_enable_speed"`
 	LogLevel                            string  `json:"log_level"`
-	LogJson                             bool    `json:"log_json"`
+	LogJSON                             bool    `json:"log_json"`
 	LogSource                           bool    `json:"log_source"`
 	VisionCurveTargetLatA               float32 `json:"vision_curve_target_lat_a"`
 	VisionCurveMinTargetV               float32 `json:"vision_curve_min_target_v"`

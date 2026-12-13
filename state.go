@@ -38,7 +38,7 @@ func (s *State) Init() {
 }
 
 func (s *State) SuggestedSpeed() float32 {
-	suggestedSpeed := min(s.Car.VCruise*ms.KPH_TO_MS, ms.MAX_OP_SPEED)
+	suggestedSpeed := min(s.Car.VCruise*ms.KPHToMPS, ms.MaxOPSpeed)
 
 	if ms.Settings.SpeedLimitControlEnabled || ms.Settings.ExternalSpeedLimitControlEnabled {
 		slSuggestedSpeed := s.SpeedLimit.SpeedLimitFinalSuggestion(s.Car.EnableSpeedActive, s.Car.SetSpeedChanging, s.Car.VEgo)
@@ -64,7 +64,7 @@ func (s *State) UpdateCarState(carData car.CarState) {
 
 func (s *State) Send() error {
 	msg, output := s.Publisher.NewMessage(true)
-	id := s.CurrentWay.Way.Id()
+	id := s.CurrentWay.Way.ID()
 	output.SetWayId(id)
 	output.SetIsForward(s.CurrentWay.OnWay.IsForward)
 
