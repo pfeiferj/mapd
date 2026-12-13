@@ -97,8 +97,9 @@ func parseConditionalRule(part string) (ConditionalSpeedRule, bool) {
 		return rule, false
 	}
 	condition := strings.TrimSpace(valueCondition[1])
-	condition = strings.TrimPrefix(condition, "(")
-	condition = strings.TrimSuffix(condition, ")")
+	if strings.HasPrefix(condition, "(") && strings.HasSuffix(condition, ")") {
+		condition = strings.TrimSpace(condition[1 : len(condition)-1])
+	}
 	// a ";" inside the parentheses adds a sub-condition like "PH off" that we
 	// can't evaluate, so the whole rule is dropped
 	if condition == "" || strings.ContainsAny(condition, ";()") {
