@@ -100,7 +100,17 @@ func GetMapCurvatures(path Path) ([]m.Curvature, error) {
 		return []m.Curvature{}, errors.Wrap(err, "could not get curvatures from points")
 	}
 
-	// set the merge nodes to be straight to help balance out issues with map representation
+	correctLaneTransitions(path, curvatures)
+
+	averageCurvatures, err := m.AverageCurvatures(curvatures)
+	if err != nil {
+		return []m.Curvature{}, errors.Wrap(err, "could not get average curvatures from curvatures")
+	}
+	return averageCurvatures, nil
+}
+
+func correctLaneTransitions(path Path, curvatures []m.Curvature) {
+	// Curvature i is centered on path position i+1, not position i.
 	for _, junction := range path.LaneTransitions {
 		if junction >= 2 {
 			curvatures[junction-2].Curvature = 0.0015
@@ -108,26 +118,19 @@ func GetMapCurvatures(path Path) ([]m.Curvature, error) {
 		}
 		// also include nodes within 15 meters
 		for i := junction - 3; i >= 0; i-- {
-
-			if positions[junction].DistanceTo(positions[i]) > 15 {
+			if path.Positions[junction].DistanceTo(curvatures[i].Pos) > 15 {
 				break
 			}
 			curvatures[i].Curvature = 0.0015
 		}
 		// also include forward nodes within 15 meters
 		for i := junction; i < len(curvatures); i++ {
-			if positions[junction].DistanceTo(positions[i]) > 15 {
+			if path.Positions[junction].DistanceTo(curvatures[i].Pos) > 15 {
 				break
 			}
 			curvatures[i].Curvature = 0.0015
 		}
 	}
-
-	averageCurvatures, err := m.AverageCurvatures(curvatures)
-	if err != nil {
-		return []m.Curvature{}, errors.Wrap(err, "could not get average curvatures from curvatures")
-	}
-	return averageCurvatures, nil
 }
 
 type Velocity struct {
