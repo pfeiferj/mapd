@@ -17,24 +17,32 @@ or outputs.
 
 ## Commands
 
-- `make build` — compile `build/mapd` (runs `capnp` + `go-deps` first).
+- Prerequisites: Make, Go (see `go.mod`), a C toolchain, zlib headers and
+  the native `capnp` compiler. Add `$(go env GOPATH)/bin` (or `GOBIN` if set)
+  to `PATH` so Go-installed tools are available.
+- `make deps` — download modules and install the matching `capnpc-go` and
+  pinned golangci-lint. No Docker installation or sibling checkout is needed.
+- `make build` — regenerate stale schemas and compile `build/mapd`.
+- `make clean` — remove only the built binary.
 - `make capnp` — regenerate `*.capnp.go` files from `.capnp` schemas.
   **Always run this after editing any `.capnp` file; never hand-edit a
   generated `.capnp.go` file.**
-- `make format` — run `gofumpt -l -w .`.
-- `make deps` — install all toolchain deps (go, capnp compiler + go-capnp
-  checkout, gofumpt, golangci-lint, docker).
-- `make docker` / `make dockerx86` — build the arm64/amd64 docker image used
+- `make format` / `make format-check` — apply or check formatting via golangci-lint.
+- `make docker-deps` and `make docker-qemu-static` are optional, privileged
+  system setup steps. Review the scripts first; they change host configuration.
+- `make docker` / `make docker-amd64` (alias `dockerx86`) — build the arm64/amd64 Docker image used
   to cross-compile the release binary (mapd targets comma's arm64 device).
-- `make release` — build via docker and copy the arm64 binary into `build/`.
+- `make release` — copy the binary from a stopped container into `build/`.
+  Override `IMAGE` or `PLATFORM` to change the tag or default `linux/arm64` target.
   CI (`.github/workflows/build.yml`) runs this for PRs and `main`, and plain
   `make build` for other branches/pushes.
-- `go test ./...` — run tests (currently under `maps/`).
+- `make check` — run tests, vet and lint.
+- `make test` — run all Go tests.
 - `go test ./maps/ -run TestName` — run a single test.
-- `go vet ./...` — static checks.
+- `make vet` — static checks.
 - `make lint-deps` — install the pinned golangci-lint version.
-- `make lint` — check all packages using `.golangci.yml`. CI checks only
-  changed lines on pull requests.
+- `make lint` — check all packages using `.golangci.yml`. CI runs the same
+  full check on pull requests.
 
 Binary usage once built: `./mapd` runs the service loop; `./mapd generate`
 (alias `g`) builds offline map tiles from a `.osm.pbf` file; `./mapd
