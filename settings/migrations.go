@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"github.com/Jeffail/gabs/v2"
@@ -13,35 +14,35 @@ func migrateSettings(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	settingsVersion, versioned := parsed.S("settings_version").Data().(float64)
-	if !versioned || settingsVersion == SettingsVersion {
+	if !parsed.Exists("settings_version") {
+		return data, nil
+	}
+	settingsVersion, ok := parsed.S("settings_version").Data().(float64)
+	if !ok || (settingsVersion != 1 && settingsVersion != SettingsVersion) {
+		return nil, fmt.Errorf("unsupported settings version: %v", parsed.S("settings_version").Data())
+	}
+	if settingsVersion == SettingsVersion {
 		return data, nil
 	}
 
 	slog.Info("settings version mismatch, running migrations", "expected_version", SettingsVersion, "settings_version", settingsVersion)
-	return json.Marshal(Migrate(uint64(settingsVersion), data))
+	migrated, err := Migrate(uint64(settingsVersion), data)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(migrated)
 }
 
 // Migrate upgrades a settings document from the supplied schema version.
-func Migrate(version uint64, jsonString []byte) MapdSettings {
-	var migratedSettings any
-
-	if version == 1 {
-		var v1Settings V1Settings
-		err := json.Unmarshal(jsonString, &v1Settings)
-		if err != nil {
-			slog.Error("Error unmarshalling V1 settings: %v", "error", err)
-			return MapdSettings{}
-		}
-		migratedSettings = v1Settings
+func Migrate(version uint64, jsonString []byte) (MapdSettings, error) {
+	if version != 1 {
+		return MapdSettings{}, fmt.Errorf("unsupported settings migration from version %d", version)
 	}
-
-	if version == 1 {
-		v1Settings := migratedSettings.(V1Settings)
-		migratedSettings = v2(v1Settings)
+	var legacy V1Settings
+	if err := json.Unmarshal(jsonString, &legacy); err != nil {
+		return MapdSettings{}, fmt.Errorf("decode v1 settings: %w", err)
 	}
-
-	return migratedSettings.(MapdSettings)
+	return v2(legacy), nil
 }
 
 func v2(v1Settings V1Settings) MapdSettings {
