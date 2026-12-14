@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"pfeifer.dev/mapd/cereal"
 	"pfeifer.dev/mapd/cereal/car"
@@ -56,7 +57,11 @@ func (s *State) SuggestedSpeed() float32 {
 }
 
 func (s *State) UpdateCarState(carData car.CarState) {
-	s.Car.Update(carData)
+	s.updateCarAt(carData, time.Now())
+}
+
+func (s *State) updateCarAt(carData car.CarState, now time.Time) {
+	s.Car.updateAt(carData, now)
 	s.DistanceSinceLastPosition += float32(s.Car.UpdateTime.DiffMA.Estimate) * s.Car.VEgo
 	s.SpeedLimit.NextLimit.Update(s)
 	s.NextAdvisorySpeed.Update(s)
@@ -66,6 +71,14 @@ func (s *State) UpdateCarState(carData car.CarState) {
 
 func (s *State) Send() error {
 	msg, output := s.Publisher.NewMessage(true)
+	if err := s.fillOutput(output); err != nil {
+		return err
+	}
+	s.Publisher.Publish(msg)
+	return nil
+}
+
+func (s *State) fillOutput(output custom.MapdOut) error {
 	id := s.CurrentWay.Way.ID()
 	output.SetWayId(id)
 	output.SetIsForward(s.CurrentWay.OnWay.IsForward)
@@ -126,7 +139,6 @@ func (s *State) Send() error {
 	output.SetWaySelectionType(s.CurrentWay.SelectionType)
 	output.SetSpeedLimitAccepted(ms.Settings.SpeedLimitAccepted())
 
-	s.Publisher.Publish(msg)
 	return nil
 }
 

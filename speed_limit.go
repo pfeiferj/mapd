@@ -39,9 +39,16 @@ func (s *SpeedLimitState) Update(currentWay CurrentWay, car CarState) {
 	s.UpdateAcceptedLimitValue(currentWay, car)
 }
 
+func (car CarState) sampleTime() time.Time {
+	if car.UpdateTime.Time.IsZero() {
+		return time.Now()
+	}
+	return car.UpdateTime.Time
+}
+
 func (s *SpeedLimitState) UpdateLimitAcceptedState(car CarState) {
 	timeout := ms.Settings.SpeedLimitSettings.AcceptSpeedLimitTimeout
-	if timeout > 0 && time.Since(s.Suggestion.UpdatedTime).Seconds() > float64(timeout) {
+	if timeout > 0 && car.sampleTime().Sub(s.Suggestion.UpdatedTime).Seconds() > float64(timeout) {
 		return
 	}
 	if ms.Settings.SpeedLimitSettings.PressGasToAcceptSpeedLimit && car.GasPressed {
@@ -59,7 +66,7 @@ func (s *SpeedLimitState) UpdateLimitAcceptedState(car CarState) {
 }
 
 func (s *SpeedLimitState) UpdateAcceptedLimitValue(currentWay CurrentWay, car CarState) {
-	suggestedSpeedUpdated := s.Suggestion.Update(s.SuggestNewSpeedLimit(currentWay, car))
+	suggestedSpeedUpdated := s.Suggestion.UpdateAt(s.SuggestNewSpeedLimit(currentWay, car), car.sampleTime())
 	if suggestedSpeedUpdated {
 		ms.Settings.ResetSpeedLimitAccepted()
 		s.SetSpeedWhenAccepted = 0

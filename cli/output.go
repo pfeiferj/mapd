@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"iter"
 	"math"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -53,14 +54,34 @@ func (m outputModel) View() string {
 }
 
 func (m outputModel) renderGrid(path custom.MapdPathPoint_List) []byte {
-	const spanMeters = 1000 * 0.3048
 	position, err := m.extendedOutput.Position()
-	if err != nil || !position.IsValid() || m.height <= 15 || m.width <= 0 {
+	if err != nil || !position.IsValid() {
+		return nil
+	}
+	return mapGrid(m.width, m.height-15, mapPoint{position.Latitude(), position.Longitude()}, pathPoints(path))
+}
+
+type mapPoint struct{ lat, lon float64 }
+
+func pathPoints(path custom.MapdPathPoint_List) iter.Seq[mapPoint] {
+	return func(yield func(mapPoint) bool) {
+		for i := range path.Len() {
+			p := path.At(i)
+			if !yield(mapPoint{p.Latitude(), p.Longitude()}) {
+				return
+			}
+		}
+	}
+}
+
+func mapGrid(width, height int, center mapPoint, points iter.Seq[mapPoint]) []byte {
+	const spanMeters = 1000 * 0.3048
+	if height <= 0 || width <= 0 {
 		return nil
 	}
 
 	// Use odd dimensions for an exact center and two columns per row of distance.
-	cy := min((m.height-15-1)/2, (m.width-1)/4)
+	cy := min((height-1)/2, (width-1)/4)
 	cx := 2 * cy
 	stride := 2*cx + 2
 	grid := bytes.Repeat([]byte{' '}, (2*cy+1)*stride-1)
@@ -69,11 +90,10 @@ func (m outputModel) renderGrid(path custom.MapdPathPoint_List) []byte {
 	}
 
 	const metersPerDegree = ms.R * ms.ToRadians
-	metersPerLon := metersPerDegree * math.Cos(position.Latitude()*ms.ToRadians)
-	for i := range path.Len() {
-		p := path.At(i)
-		north := (p.Latitude() - position.Latitude()) * metersPerDegree
-		east := math.Remainder(p.Longitude()-position.Longitude(), 360) * metersPerLon
+	metersPerLon := metersPerDegree * math.Cos(center.lat*ms.ToRadians)
+	for p := range points {
+		north := (p.lat - center.lat) * metersPerDegree
+		east := math.Remainder(p.lon-center.lon, 360) * metersPerLon
 		if !(math.Abs(north) <= spanMeters/2 && math.Abs(east) <= spanMeters/2) {
 			continue
 		}

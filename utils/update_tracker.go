@@ -22,7 +22,12 @@ func (u *UpdateTracker) Init(maLength int) {
 
 // Update records the current timestamp and refreshes the interval estimate.
 func (u *UpdateTracker) Update() {
+	u.UpdateAt(time.Now())
+}
+
+// UpdateAt measures intervals on the supplied clock.
+func (u *UpdateTracker) UpdateAt(now time.Time) {
 	u.LastTime = u.Time
-	u.Time = time.Now()
+	u.Time = now
 	u.DiffMA.Update(u.Time.Sub(u.LastTime).Seconds())
 }

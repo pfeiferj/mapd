@@ -15,11 +15,16 @@ type Float32Tracker struct {
 
 // Update reports whether the value changed and records the time of the change.
 func (t *Float32Tracker) Update(val float32) (updated bool) {
+	return t.UpdateAt(val, time.Now())
+}
+
+// UpdateAt records changes on the supplied clock.
+func (t *Float32Tracker) UpdateAt(val float32, now time.Time) bool {
 	if t.Value != val {
 		if t.AllowNullLastValue || !(math.IsNaN(float64(t.Value)) || t.Value == 0) {
 			t.LastValue = t.Value
 		}
-		t.UpdatedTime = time.Now()
+		t.UpdatedTime = now
 		t.Value = val
 		return true
 	}
