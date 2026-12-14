@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"pfeifer.dev/mapd/cereal/custom"
+	ms "pfeifer.dev/mapd/settings"
 )
 
 type outputModel struct {
@@ -51,63 +53,34 @@ func (m outputModel) View() string {
 }
 
 func (m outputModel) renderGrid(path custom.MapdPathPoint_List) []byte {
-	minLat, minLon, maxLat, maxLon := pathBounds(path)
-	latRange, lonRange := maxLat-minLat, maxLon-minLon
-	gHeight, gWidth := m.height-15, m.width
-	if gHeight < gWidth/2 {
-		gWidth = gHeight * 2
-	} else {
-		gHeight = gWidth / 2
+	const spanMeters = 1000 * 0.3048
+	position, err := m.extendedOutput.Position()
+	if err != nil || !position.IsValid() || m.height <= 15 || m.width <= 0 {
+		return nil
 	}
-	grid := make([]byte, gWidth*gHeight+gHeight+1)
-	for i := range grid {
-		if i%(gWidth+1) == 0 && i != 0 {
-			grid[i] = '\n'
-		} else {
-			grid[i] = ' '
-		}
-	}
-	if latRange == 0 || lonRange == 0 {
-		return grid
-	}
-	aspect := lonRange / latRange
-	if latRange > lonRange {
-		aspect = latRange / lonRange
-	}
-	for i := range path.Len() {
-		m.plotPoint(grid, path.At(i).Latitude(), path.At(i).Longitude(), minLat, minLon, latRange, lonRange, aspect, gWidth, gHeight, '#')
-	}
-	if position, err := m.extendedOutput.Position(); err == nil {
-		m.plotPoint(grid, position.Latitude(), position.Longitude(), minLat, minLon, latRange, lonRange, aspect, gWidth, gHeight, 'X')
-	}
-	return grid
-}
 
-func pathBounds(path custom.MapdPathPoint_List) (float64, float64, float64, float64) {
-	minLat, minLon, maxLat, maxLon := 180.0, 180.0, -180.0, -180.0
+	// Use odd dimensions for an exact center and two columns per row of distance.
+	cy := min((m.height-15-1)/2, (m.width-1)/4)
+	cx := 2 * cy
+	stride := 2*cx + 2
+	grid := bytes.Repeat([]byte{' '}, (2*cy+1)*stride-1)
+	for i := stride - 1; i < len(grid); i += stride {
+		grid[i] = '\n'
+	}
+
+	const metersPerDegree = ms.R * ms.ToRadians
+	metersPerLon := metersPerDegree * math.Cos(position.Latitude()*ms.ToRadians)
 	for i := range path.Len() {
 		p := path.At(i)
-		minLat = min(minLat, p.Latitude())
-		minLon = min(minLon, p.Longitude())
-		maxLat = max(maxLat, p.Latitude())
-		maxLon = max(maxLon, p.Longitude())
+		north := (p.Latitude() - position.Latitude()) * metersPerDegree
+		east := math.Remainder(p.Longitude()-position.Longitude(), 360) * metersPerLon
+		if !(math.Abs(north) <= spanMeters/2 && math.Abs(east) <= spanMeters/2) {
+			continue
+		}
+		x := cx + int(math.Round(east*float64(2*cx)/spanMeters))
+		y := cy - int(math.Round(north*float64(2*cy)/spanMeters))
+		grid[y*stride+x] = '#'
 	}
-	return minLat, minLon, maxLat, maxLon
-}
-
-func (m outputModel) plotPoint(grid []byte, latitude, longitude, minLat, minLon, latRange, lonRange, aspect float64, width, height int, marker byte) {
-	y := (latitude - minLat) / latRange
-	x := (lonRange - (longitude - minLon)) / lonRange
-	if latRange > lonRange {
-		x /= aspect
-	} else {
-		y /= aspect
-	}
-	idx := int(math.Floor(x*float64(width)) + math.Floor(y*float64(height-1))*(float64(width)+1))
-	if idx%(width+1) == 0 {
-		idx++
-	}
-	if idx >= 0 && idx < len(grid) {
-		grid[idx] = marker
-	}
+	grid[cy*stride+cx] = 'X'
+	return grid
 }
