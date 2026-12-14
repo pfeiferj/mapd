@@ -10,6 +10,34 @@ provide speed limit and curve speed adjustments to the openpilot fork.
 openpilot fork integration is described in
 [docs/integration.md](./docs/integration.md).
 
+## Replay openpilot logs
+
+```sh
+./mapd replay /path/to/segment/qlog.zst
+./mapd replay --mode both /data/media/0/realdata/000001a3--c20ba54385--*
+./mapd replay --mode recomputed --log qlog /path/to/exported-route
+```
+
+Pass one drive at a time. Replay accepts individual files, device segment
+folders (`<route>--0`, `<route>--1`, …), or a directory containing those
+folders or numbered export folders (`0/`, `1/`, …). Recognized segments play
+in numeric order; standalone files play in argument order. Directory lookup
+prefers `rlog` per segment and falls back to `qlog`. Use `--log rlog` or
+`--log qlog` to restrict lookup. Zstandard, legacy bzip2 and raw Cap’n Proto
+streams are supported. See openpilot’s [logger](https://github.com/commaai/openpilot/blob/master/openpilot/system/loggerd/logger.cc)
+and [log reader](https://github.com/commaai/openpilot/blob/master/openpilot/tools/lib/logreader.py).
+
+`--mode recorded` (default) shows logged mapd output, or a GPS trail when
+no mapd position was recorded. `recomputed` runs current mapd logic against
+logged inputs, and `both` compares them side by side. Replay does not publish
+to openpilot or execute recorded configuration commands. It uses local settings,
+local offline tiles and current wall time for conditional road rules. Missing
+tiles, sparse qlog inputs or differences in settings can change the results.
+
+Use **← / →** to skip back / forward 10 seconds and **↓ / ↑** to skip
+back / forward one minute, even while paused. Press **Space** to pause/resume, **+** or **-** to change speed (0.25–8×),
+and **q** to exit. The final frame stays visible until you quit.
+
 ## Disclaimers and Acknowledgements
 * "openpilot" and "msgq" are trademarks of comma.ai. mapd is in no way affiliated with
   comma.ai, openpilot, or msgq.

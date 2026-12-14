@@ -21,9 +21,10 @@ const (
 )
 
 // Handle runs the requested subcommand or returns to start the daemon.
-func Handle() {
+func Handle(newEngine func() ReplayEngine) {
 	shouldExit := true
 	cmd := newCommand(&shouldExit)
+	cmd.Commands = append(cmd.Commands, replayCommand(newEngine))
 	if err := cmd.Run(context.Background(), os.Args); err != nil {
 		log.Fatal(err)
 	}

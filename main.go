@@ -93,12 +93,15 @@ func main() {
 }
 
 func (state *State) updatePosition(location log.GpsLocationData, lastMapLoadAttempt *time.Time) {
+	state.updatePositionAt(location, lastMapLoadAttempt, time.Now())
+}
+
+func (state *State) updatePositionAt(location log.GpsLocationData, lastMapLoadAttempt *time.Time, mapLoadTime time.Time) {
 	var err error
 	state.DistanceSinceLastPosition = 0
 	state.Position = m.PosFromLocation(location)
 	pos := state.Position
 	box := state.Data.Box()
-	mapLoadTime := time.Now()
 	if !box.PosInside(pos) || (!state.Data.Loaded && mapLoadTime.Sub(*lastMapLoadAttempt) >= mapLoadRetryDelay) {
 		state.Data, err = maps.FindWaysAroundPosition(pos)
 		*lastMapLoadAttempt = mapLoadTime
@@ -144,7 +147,7 @@ func loadSettings() {
 	ms.Settings.Default()                // set defaults so settings not already in param are defaulted
 	settingsLoaded := ms.Settings.Load() // try loading settings before cli
 
-	cli.Handle()
+	cli.Handle(newReplayEngine)
 
 	if !settingsLoaded {
 		ms.Settings.LoadWithRetries(5)
