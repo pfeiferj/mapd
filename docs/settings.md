@@ -76,6 +76,16 @@ All processes sharing a queue must use the same capacity.
 This is an additive v2 setting: existing saved settings without the key keep
 the default of `0` and require no migration.
 
+#### Per-service queue sizes (bytes)
+
+Separate from reader capacity, mapd detects queue sizes once per process for
+both publishers and subscribers. It prefers `/data/openpilot/cereal/services.h`
+and uses `services.py` in the same directory for missing entries, including
+services that use the Python constructor's default size. If a service's size
+cannot be determined, mapd retains its built-in service sizes or the legacy
+10 MiB size on older installations. Restart mapd and interactive clients after
+changing openpilot's service definitions.
+
 ### Speed Limit Control Enabled
 When enabled mapd will use the speed limit to determine a suggested speed
 
