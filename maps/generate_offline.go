@@ -347,14 +347,14 @@ const (
 func parseWayMaxSpeed(tags map[string]string) float64 {
 	for _, key := range [...]string{"maxspeed", "source:maxspeed", "maxspeed:type"} {
 		value := tags[key]
+		if speed := parseOfflineMaxSpeed(value); speed > 0 {
+			return speed
+		}
 		if kph, ok := implicitWayMaxSpeedKPH[value]; ok {
 			return kphToMPS * kph
 		}
 		if mph, ok := implicitWayMaxSpeedMPH[value]; ok {
 			return mphToMPS * mph
-		}
-		if speed := parseOfflineMaxSpeed(value); speed > 0 {
-			return speed
 		}
 	}
 	return 0
