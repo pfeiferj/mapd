@@ -6,7 +6,6 @@ import (
 	"capnproto.org/go/capnp/v3"
 	"github.com/pfeiferj/gomsgq"
 	"pfeifer.dev/mapd/cereal/log"
-	"pfeifer.dev/mapd/settings"
 )
 
 // Reader extracts a typed payload from a decoded cereal event.
@@ -46,7 +45,7 @@ func (s *Subscriber[T]) Read() (obj T, success bool) {
 // NewSubscriber opens a queue with the requested conflation and shadow-reader modes.
 func NewSubscriber[T any](name string, reader Reader[T], conflate bool, shadow bool) (subscriber Subscriber[T]) {
 	msgq := gomsgq.Msgq{}
-	err := msgq.Init(name, settings.GetSegmentSize(name), maxReaders())
+	err := msgq.Init(name, installedQueueSizes().segmentSize(name), maxReaders())
 	if err != nil {
 		panic(err)
 	}

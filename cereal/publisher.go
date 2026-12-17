@@ -7,7 +7,6 @@ import (
 	"capnproto.org/go/capnp/v3"
 	"github.com/pfeiferj/gomsgq"
 	"pfeifer.dev/mapd/cereal/log"
-	"pfeifer.dev/mapd/settings"
 )
 
 // MessageCreator initializes a typed payload inside a cereal event.
@@ -130,7 +129,7 @@ func (p *Publisher[T]) autoPublishLoop(rate time.Duration) {
 // NewPublisher opens a service queue without starting periodic publication.
 func NewPublisher[T any](name string, creator MessageCreator[T]) (publisher Publisher[T]) {
 	msgq := gomsgq.Msgq{}
-	err := msgq.Init(name, settings.GetSegmentSize(name), maxReaders())
+	err := msgq.Init(name, installedQueueSizes().segmentSize(name), maxReaders())
 	if err != nil {
 		panic(err)
 	}
