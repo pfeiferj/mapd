@@ -315,7 +315,8 @@ func indexAreaNodes(s OfflineSettings, areas []Area, scannedNodes []TmpNodeFeatu
 		for i := firstLatitude; i <= lastLatitude; i++ {
 			for j := firstLongitude; j <= lastLongitude; j++ {
 				areaIndex := i*longitudeAreas + j
-				if areas[areaIndex].Box.Overlap(s.Overlap).PosInside(position) {
+				overlapBox := areas[areaIndex].Box.Overlap(s.Overlap)
+				if overlapBox.PosInside(position) {
 					areaNodes[areaIndex] = append(areaNodes[areaIndex], nodeIndex)
 				}
 			}
@@ -357,7 +358,7 @@ func writeArea(s OfflineSettings, area Area) {
 	slog.Info("Writing Area")
 	ways, err := capnp.NewCompositeList(seg, capnp.ObjectSize{DataSize: 80, PointerCount: 8}, int32(len(area.Ways)))
 	panicOnError(err, "could not create ways in offline data")
-	panicOnError(rootOffline.SetPtr(0, ways.ToPtr()), "could not attach ways to offline data")
+	panicOnError(rootOffline.SetWays(offline.Way_List(ways)), "could not attach ways to offline data")
 	rootOffline.SetMinLat(area.Box.MinPos.Lat())
 	rootOffline.SetMinLon(area.Box.MinPos.Lon())
 	rootOffline.SetMaxLat(area.Box.MaxPos.Lat())
@@ -369,7 +370,7 @@ func writeArea(s OfflineSettings, area Area) {
 
 	nodes, err := capnp.NewCompositeList(seg, capnp.ObjectSize{DataSize: 24, PointerCount: 1}, int32(len(area.Nodes)))
 	panicOnError(err, "could not create tagged nodes in offline data")
-	panicOnError(rootOffline.SetPtr(1, nodes.ToPtr()), "could not attach tagged nodes to offline data")
+	panicOnError(rootOffline.SetNodes(offline.MapNode_List(nodes)), "could not attach tagged nodes to offline data")
 	for i, node := range area.Nodes {
 		writeOfflineNode(nodes.Struct(i), node)
 	}
