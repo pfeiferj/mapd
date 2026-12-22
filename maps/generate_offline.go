@@ -2,6 +2,7 @@ package maps
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -22,10 +23,49 @@ import (
 	"pfeifer.dev/mapd/utils"
 )
 
-// TmpNode holds a road coordinate in degrees before tile serialization.
+// TmpNode holds a road coordinate and its OSM ID before tile serialization.
 type TmpNode struct {
+	ID        int64
 	Latitude  float64
 	Longitude float64
+}
+
+// TmpNodeFeature stores a tagged OSM node relevant to traffic control.
+type TmpNodeFeature struct {
+	ID        int64
+	Latitude  float64
+	Longitude float64
+	Tags      map[string]string
+}
+
+// OfflineWayMetadata preserves selected OSM tags and geometry-aligned node IDs.
+type OfflineWayMetadata struct {
+	Tags    map[string]string `json:"tags,omitempty"`
+	NodeIDs []int64           `json:"node_ids,omitempty"`
+}
+
+var offlineWayTagKeys = []string{
+	"highway", "bridge", "tunnel", "layer", "junction", "service",
+	"road_marking", "crossing", "crossing:markings", "oneway",
+	"lanes", "lanes:forward", "lanes:backward", "turn:lanes",
+	"access", "area", "traffic_calming",
+}
+
+var offlineNodeTagKeys = []string{
+	"highway", "traffic_signals", "traffic_signals:direction",
+	"crossing", "crossing:signals", "crossing:markings",
+	"direction", "button_operated", "tactile_paving",
+	"railway", "ref", "name",
+}
+
+func selectedOSMTags(tags map[string]string, keys []string) map[string]string {
+	selected := make(map[string]string)
+	for _, key := range keys {
+		if value, ok := tags[key]; ok {
+			selected[key] = value
+		}
+	}
+	return selected
 }
 
 // TmpWay stores the geometry and speed tags used to build offline ways.
@@ -42,6 +82,7 @@ type TmpWay struct {
 	OneWay           bool
 	HighwayClass     offline.HighwayClass
 	Nodes            []TmpNode
+	Tags             map[string]string
 	ID               int64
 
 	MaxSpeedConditional         string
@@ -51,8 +92,9 @@ type TmpWay struct {
 
 // Area groups the ways assigned to one tile, including overlapping roads.
 type Area struct {
-	Box  m.Box
-	Ways []TmpWay
+	Box   m.Box
+	Ways  []TmpWay
+	Nodes []TmpNodeFeature
 }
 
 // OfflineSettings controls the input extract, output directory and tile coverage.
@@ -148,19 +190,27 @@ func GenerateOffline(s OfflineSettings) {
 	}()
 
 	scannedWays := []TmpWay{}
+	scannedNodes := []TmpNodeFeature{}
 	areas := generateAreas()
-	slog.Info("Scanning Ways")
+	slog.Info("Scanning Ways and tagged Nodes")
 	for scanner.Scan() {
-		way, _ := scanner.Object().(*osm.Way)
-		if way != nil && len(way.Nodes) > 1 {
-			scannedWays = append(scannedWays, offlineWay(way))
+		switch object := scanner.Object().(type) {
+		case *osm.Way:
+			if len(object.Nodes) > 1 {
+				scannedWays = append(scannedWays, offlineWay(object))
+			}
+		case *osm.Node:
+			if node, ok := offlineNode(object); ok {
+				scannedNodes = append(scannedNodes, node)
+			}
 		}
 	}
 	panicOnError(scanner.Err(), "could not scan map pbf file")
 
 	slog.Info("Finding Bounds")
 	areaWays := indexAreaWays(s, areas, scannedWays)
-	writeAreas(s, areas, areaWays, scannedWays)
+	areaNodes := indexAreaNodes(s, areas, scannedNodes)
+	writeAreas(s, areas, areaWays, scannedWays, areaNodes, scannedNodes)
 	f, err := os.Open(s.OutputDirectory)
 	panicOnError(err, "could not open bounds directory")
 	panicOnError(f.Sync(), "could not fsync bounds directory")
@@ -174,6 +224,7 @@ func offlineWay(way *osm.Way) TmpWay {
 	lanes, _ := strconv.ParseUint(tags["lanes"], 10, 8)
 	tmpWay := TmpWay{
 		Nodes:            make([]TmpNode, len(way.Nodes)),
+		Tags:             selectedOSMTags(tags, offlineWayTagKeys),
 		Name:             tags["name"],
 		Ref:              tags["ref"],
 		Hazard:           tags["hazard"],
@@ -207,6 +258,7 @@ func offlineWay(way *osm.Way) TmpWay {
 		if n.Lon > maxLon {
 			maxLon = n.Lon
 		}
+		tmpWay.Nodes[i].ID = int64(n.ID)
 		tmpWay.Nodes[i].Latitude = n.Lat
 		tmpWay.Nodes[i].Longitude = n.Lon
 	}
@@ -224,6 +276,52 @@ func offlineWay(way *osm.Way) TmpWay {
 	tmpWay.Box.MinPos = m.NewPosition(minLat, minLon)
 	tmpWay.Box.MaxPos = m.NewPosition(maxLat, maxLon)
 	return tmpWay
+}
+
+func offlineNode(node *osm.Node) (TmpNodeFeature, bool) {
+	tags := node.TagMap()
+	switch tags["highway"] {
+	case "traffic_signals", "stop", "give_way", "crossing":
+		return TmpNodeFeature{
+			ID:        int64(node.ID),
+			Latitude:  node.Lat,
+			Longitude: node.Lon,
+			Tags:      selectedOSMTags(tags, offlineNodeTagKeys),
+		}, true
+	}
+	if tags["railway"] == "level_crossing" {
+		return TmpNodeFeature{
+			ID:        int64(node.ID),
+			Latitude:  node.Lat,
+			Longitude: node.Lon,
+			Tags:      selectedOSMTags(tags, offlineNodeTagKeys),
+		}, true
+	}
+	return TmpNodeFeature{}, false
+}
+
+func indexAreaNodes(s OfflineSettings, areas []Area, scannedNodes []TmpNodeFeature) [][]int {
+	overlap := math.Abs(s.Overlap)
+	areaNodes := make([][]int, len(areas))
+
+	for nodeIndex, node := range scannedNodes {
+		position := m.NewPosition(node.Latitude, node.Longitude)
+		if _, valid := areaForPosition(position); !valid {
+			continue
+		}
+		firstLatitude, lastLatitude := areaIndexRange(node.Latitude-overlap, node.Latitude+overlap, -90, latitudeAreas)
+		firstLongitude, lastLongitude := areaIndexRange(node.Longitude-overlap, node.Longitude+overlap, -180, longitudeAreas)
+
+		for i := firstLatitude; i <= lastLatitude; i++ {
+			for j := firstLongitude; j <= lastLongitude; j++ {
+				areaIndex := i*longitudeAreas + j
+				if areas[areaIndex].Box.Overlap(s.Overlap).PosInside(position) {
+					areaNodes[areaIndex] = append(areaNodes[areaIndex], nodeIndex)
+				}
+			}
+		}
+	}
+	return areaNodes
 }
 
 func indexAreaWays(s OfflineSettings, areas []Area, scannedWays []TmpWay) [][]int {
@@ -252,20 +350,30 @@ func writeArea(s OfflineSettings, area Area) {
 	arena := capnp.MultiSegment(nil)
 	msg, seg, err := capnp.NewMessage(arena)
 	panicOnError(err, "could not create capnp arena for offline data")
-	rootOffline, err := offline.NewRootOffline(seg)
+	root, err := capnp.NewRootStruct(seg, capnp.ObjectSize{DataSize: 40, PointerCount: 2})
 	panicOnError(err, "could not create capnp root for offline data")
+	rootOffline := offline.Offline(root)
 
 	slog.Info("Writing Area")
-	ways, err := rootOffline.NewWays(int32(len(area.Ways)))
+	ways, err := capnp.NewCompositeList(seg, capnp.ObjectSize{DataSize: 80, PointerCount: 8}, int32(len(area.Ways)))
 	panicOnError(err, "could not create ways in offline data")
+	panicOnError(rootOffline.SetPtr(0, ways.ToPtr()), "could not attach ways to offline data")
 	rootOffline.SetMinLat(area.Box.MinPos.Lat())
 	rootOffline.SetMinLon(area.Box.MinPos.Lon())
 	rootOffline.SetMaxLat(area.Box.MaxPos.Lat())
 	rootOffline.SetMaxLon(area.Box.MaxPos.Lon())
 	rootOffline.SetOverlap(s.Overlap)
 	for i, way := range area.Ways {
-		writeOfflineWay(ways.At(i), way)
+		writeOfflineWay(offline.Way(ways.Struct(i)), way)
 	}
+
+	nodes, err := capnp.NewCompositeList(seg, capnp.ObjectSize{DataSize: 24, PointerCount: 1}, int32(len(area.Nodes)))
+	panicOnError(err, "could not create tagged nodes in offline data")
+	panicOnError(rootOffline.SetPtr(1, nodes.ToPtr()), "could not attach tagged nodes to offline data")
+	for i, node := range area.Nodes {
+		writeOfflineNode(nodes.Struct(i), node)
+	}
+
 	data, err := msg.MarshalPacked()
 	panicOnError(err, "could not marshal offline data")
 	panicOnError(os.MkdirAll(GenerateBoundsDirName(area, s), 0o775), "could not create bounds directory")
@@ -298,6 +406,23 @@ func writeOfflineWay(w offline.Way, way TmpWay) {
 		n.SetLatitude(node.Latitude)
 		n.SetLongitude(node.Longitude)
 	}
+
+	nodeIDs := make([]int64, len(way.Nodes))
+	for i, node := range way.Nodes {
+		nodeIDs[i] = node.ID
+	}
+	metadata, err := json.Marshal(OfflineWayMetadata{Tags: way.Tags, NodeIDs: nodeIDs})
+	panicOnError(err, "could not encode way OSM metadata")
+	panicOnError(capnp.Struct(w).SetText(7, string(metadata)), "could not set way OSM metadata")
+}
+
+func writeOfflineNode(node capnp.Struct, feature TmpNodeFeature) {
+	tags, err := json.Marshal(feature.Tags)
+	panicOnError(err, "could not encode tagged node OSM tags")
+	node.SetUint64(0, uint64(feature.ID))
+	node.SetUint64(8, math.Float64bits(feature.Latitude))
+	node.SetUint64(16, math.Float64bits(feature.Longitude))
+	panicOnError(node.SetText(0, string(tags)), "could not set tagged node OSM tags")
 }
 
 func areaForPosition(pos m.Position) (Area, bool) {
@@ -411,7 +536,7 @@ func stripZonePrefix(maxspeed string) string {
 	return maxspeed
 }
 
-func writeAreas(s OfflineSettings, areas []Area, areaWays [][]int, scannedWays []TmpWay) {
+func writeAreas(s OfflineSettings, areas []Area, areaWays [][]int, scannedWays []TmpWay, areaNodes [][]int, scannedNodes []TmpNodeFeature) {
 	for areaIndex, area := range areas {
 		overlapBox := s.Box.Overlap(s.Overlap)
 		if !overlapBox.Contains(area.Box) {
@@ -425,6 +550,9 @@ func writeAreas(s OfflineSettings, areas []Area, areaWays [][]int, scannedWays [
 
 		for _, wayIndex := range areaWays[areaIndex] {
 			area.Ways = append(area.Ways, scannedWays[wayIndex])
+		}
+		for _, nodeIndex := range areaNodes[areaIndex] {
+			area.Nodes = append(area.Nodes, scannedNodes[nodeIndex])
 		}
 
 		writeArea(s, area)

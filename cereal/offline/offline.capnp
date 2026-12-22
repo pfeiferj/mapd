@@ -43,11 +43,21 @@ struct Way {
   maxSpeedConditional @16 :Text;
   maxSpeedForwardConditional @17 :Text;
   maxSpeedBackwardConditional @18 :Text;
+  # JSON object containing selected OSM tags and geometry-aligned node_ids.
+  metadata @19 :Text;
 }
 
 struct Coordinates {
   latitude @0 :Float64;
   longitude @1 :Float64;
+}
+
+struct MapNode {
+  id @0 :Int64;
+  latitude @1 :Float64;
+  longitude @2 :Float64;
+  # JSON object containing selected OSM tags.
+  tags @3 :Text;
 }
 
 struct Offline {
@@ -57,4 +67,5 @@ struct Offline {
   maxLon @3 :Float64;
   ways @4 :List(Way);
   overlap @5 :Float64;
+  nodes @6 :List(MapNode);
 }
