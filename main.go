@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -11,6 +14,7 @@ import (
 	"pfeifer.dev/mapd/cli"
 	"pfeifer.dev/mapd/maps"
 	m "pfeifer.dev/mapd/math"
+	"pfeifer.dev/mapd/params"
 	ms "pfeifer.dev/mapd/settings"
 	"pfeifer.dev/mapd/utils"
 )
@@ -67,6 +71,7 @@ func main() {
 		publishUpdates(&state, &extendedState)
 
 		extendedState.readSettings(&sub, &cli)
+		consumeOSMDownloadRequest()
 		carData, carStateSuccess := car.Read()
 		if carStateSuccess {
 			state.UpdateCarState(carData)
@@ -168,5 +173,62 @@ func (extendedState *ExtendedState) readSettings(sub, cli *cereal.Subscriber[cus
 	progress, success := ms.Settings.GetDownloadProgress()
 	if success {
 		extendedState.DownloadProgress = progress
+	}
+}
+
+
+// osmDownloadLocations is the request written by ZoomPilot's mapd_manager.
+type osmDownloadLocations struct {
+	Nations []string `json:"nations"`
+	States  []string `json:"states"`
+}
+
+// consumeOSMDownloadRequest bridges ZoomPilot's shared Params request into
+// mapd's native download handler. The Python manager writes JSON to the
+// /dev/shm Params store; mapdIn is a separate cereal service and is not
+// published by that manager.
+func consumeOSMDownloadRequest() {
+	const requestPath = "/dev/shm/params/d/OSMDownloadLocations"
+
+	data, err := params.GetParam(requestPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("failed to read OSM download request", "error", err)
+		}
+		return
+	}
+
+	var request osmDownloadLocations
+	if err := json.Unmarshal(data, &request); err != nil {
+		slog.Warn("invalid OSM download request; leaving it queued", "error", err)
+		return
+	}
+
+	paths := make([]string, 0, len(request.Nations)+len(request.States))
+	for _, nation := range request.Nations {
+		nation = strings.ToUpper(strings.TrimSpace(nation))
+		if nation != "" {
+			paths = append(paths, "nation."+nation)
+		}
+	}
+	for _, state := range request.States {
+		state = strings.ToUpper(strings.TrimSpace(state))
+		if state != "" {
+			paths = append(paths, "us_state."+state)
+		}
+	}
+	if len(paths) == 0 {
+		slog.Warn("OSM download request contains no locations; removing empty request")
+		if err := params.RemoveParam(requestPath); err != nil {
+			slog.Warn("failed to remove empty OSM download request", "error", err)
+		}
+		return
+	}
+
+	if ms.Settings.StartDownloadPath(strings.Join(paths, ",")) {
+		slog.Info("accepted OSM download request", "paths", strings.Join(paths, ","))
+		if err := params.RemoveParam(requestPath); err != nil {
+			slog.Warn("failed to remove accepted OSM download request", "error", err)
+		}
 	}
 }
