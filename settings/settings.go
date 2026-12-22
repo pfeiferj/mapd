@@ -347,6 +347,18 @@ func (s *MapdSettings) handleControl(input custom.MapdIn) bool {
 	return true
 }
 
+// StartDownloadPath starts a download requested by an integration that cannot
+// publish mapdIn directly. It shares the same state and worker as native inputs.
+func (s *MapdSettings) StartDownloadPath(path string) bool {
+	if s.downloadActive || strings.TrimSpace(path) == "" {
+		return false
+	}
+	s.downloadActive = true
+	s.cancelDownload = make(chan bool, 1)
+	go Download(path, s.downloadProgress, s.cancelDownload)
+	return true
+}
+
 func (s *MapdSettings) handleDownload(input custom.MapdIn) bool {
 	switch input.Type() {
 	case custom.MapdInputType_cancelDownload:
@@ -362,11 +374,7 @@ func (s *MapdSettings) handleDownload(input custom.MapdIn) bool {
 			slog.Warn("failed to read download path string", "error", err)
 			return true
 		}
-		if !s.downloadActive {
-			s.downloadActive = true
-			s.cancelDownload = make(chan bool, 1)
-			go Download(path, s.downloadProgress, s.cancelDownload)
-		}
+		s.StartDownloadPath(path)
 	default:
 		return false
 	}
